@@ -15,7 +15,10 @@ import {
 
 import { FranchiseeBillingAlerts } from "@/components/franchisee-billing-alerts";
 import { FranchiseeBillingApproval } from "@/components/franchisee-billing-approval";
-import { FranchiseeBillingExport } from "@/components/franchisee-billing-export";
+import {
+  exportReadinessKey,
+  FranchiseeBillingExport,
+} from "@/components/franchisee-billing-export";
 import { FranchiseeBillingSources } from "@/components/franchisee-billing-sources";
 import { FranchiseeBillingTable } from "@/components/franchisee-billing-table";
 import { FranchiseeBillingUpload } from "@/components/franchisee-billing-upload";
@@ -466,14 +469,9 @@ export function FranchiseeBillingScreen() {
             onResolveStaleRow={resolveStaleRow}
           />
           <FranchiseeBillingExport
-            key={[
-              "export",
-              period.year,
-              period.month,
-              data.rows.length,
-              data.rows.filter((row) => row.status === "approved").length,
-            ].join("-")}
+            key={`export-${period.year}-${period.month}`}
             period={period}
+            readinessKey={exportReadinessKey(data.rows)}
           />
           {data.rows.length > 0 ? (
             <FranchiseeBillingTable

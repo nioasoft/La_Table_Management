@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   deriveBrandExportGate,
+  exportReadinessKey,
   hashavshevetExportUrl,
 } from "@/components/franchisee-billing-export";
 
@@ -51,5 +52,41 @@ describe("franchisee billing export links", () => {
       missingNames: ["מינה טומאיי קריון"],
       exportDisabled: true,
     });
+  });
+});
+
+describe("exportReadinessKey", () => {
+  const draft = {
+    id: "b1",
+    status: "draft" as const,
+    noRevenueReason: null,
+    total: "100.000000",
+  };
+  const other = { ...draft, id: "b2" };
+
+  it("changes when a row is locked", () => {
+    expect(exportReadinessKey([draft])).not.toBe(
+      exportReadinessKey([{ ...draft, status: "approved" }]),
+    );
+  });
+
+  it("changes when a row is marked without revenue", () => {
+    expect(exportReadinessKey([draft])).not.toBe(
+      exportReadinessKey([
+        { ...draft, noRevenueReason: "סגור לשיפוץ", total: "0.000000" },
+      ]),
+    );
+  });
+
+  it("changes when one row is reopened as another is locked", () => {
+    expect(
+      exportReadinessKey([{ ...draft, status: "approved" }, other]),
+    ).not.toBe(exportReadinessKey([draft, { ...other, status: "approved" }]));
+  });
+
+  it("does not depend on the order the rows arrive in", () => {
+    expect(exportReadinessKey([draft, other])).toBe(
+      exportReadinessKey([other, draft]),
+    );
   });
 });

@@ -26,6 +26,8 @@ import {
 
 interface FranchiseeBillingExportProps {
   readonly period: FranchiseeBillingPeriod;
+  /** `exportReadinessKey` of the screen's rows; a change re-checks the server. */
+  readonly readinessKey: string;
 }
 
 interface DownloadState {
@@ -82,6 +84,29 @@ export function hashavshevetZipUrl(
     mode: "zip",
   });
   return `/api/franchisee-billing/hashavshevet-export?${params.toString()}`;
+}
+
+interface ReadinessRow {
+  readonly id: string;
+  readonly status: "draft" | "approved";
+  readonly noRevenueReason: string | null;
+  readonly total: string;
+}
+
+/**
+ * A fingerprint of everything that decides whether a row can be exported: its
+ * lock, its no-revenue mark and its amount. It is part of the status query key,
+ * so locking the month asks the server again instead of serving the "not ready"
+ * answer cached a moment before — which left the buttons grey after a lock.
+ */
+export function exportReadinessKey(rows: readonly ReadinessRow[]): string {
+  return rows
+    .map((row) =>
+      [row.id, row.status, row.noRevenueReason?.trim() ? "nr" : "", row.total]
+        .join(":"),
+    )
+    .sort()
+    .join("|");
 }
 
 /** The bundle is all six files or none, so one unready brand closes it. */
@@ -308,6 +333,7 @@ function BrandExportCard({
 
 export function FranchiseeBillingExport({
   period,
+  readinessKey,
 }: FranchiseeBillingExportProps) {
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -317,8 +343,11 @@ export function FranchiseeBillingExport({
       "franchisee-billing-hashavshevet-export",
       period.year,
       period.month,
+      readinessKey,
     ],
     queryFn: () => fetchExportStatus(period),
+    // Readiness is decided on the server; never answer from a cached check.
+    staleTime: 0,
   });
 
   const handleDownload = async (
