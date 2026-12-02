@@ -419,7 +419,9 @@ export function FranchiseeBillingExport({
           <p className="mt-1 text-sm text-muted-foreground">
             לכל מותג מופקים שני קבצים נפרדים — תמלוגים ושיווק. הייצוא נפתח רק
             כשכל הזכיינים הפעילים מאושרים או מסומנים ללא מחזור. &quot;ייצוא
-            הכל&quot; מפיק את כל הקבצים ביחד, והוא הכל או כלום.
+            הכל&quot; מפיק את כל הקבצים ביחד, ו&quot;שלח את כל
+            התמלוגים/השיווק&quot; שולח את כל המותגים בבת אחת. שניהם הכל או
+            כלום.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -441,6 +443,17 @@ export function FranchiseeBillingExport({
             )}
             {pendingKey === "zip" ? "מפיק קבצים…" : "ייצוא הכל (ZIP)"}
           </Button>
+          {EXPORT_TYPES.map(({ itemType, label }) => (
+            <HashavshevetSendButton
+              key={itemType}
+              exportType="royalties"
+              size="sm"
+              label={previewCopy.sendLabel(`את כל ה${label}`)}
+              disabled={!bundleReady || pendingKey !== null}
+              // No brandId: every brand in one send, all or nothing like the ZIP.
+              params={{ year: period.year, month: period.month, itemType }}
+            />
+          ))}
           <Button
             type="button"
             size="sm"

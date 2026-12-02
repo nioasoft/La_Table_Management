@@ -293,7 +293,7 @@ export interface RoyaltiesData {
  * route's status mode uses. No locks and no writes: the API path never records an Excel export.
  */
 export async function loadRoyaltiesData(params: unknown): Promise<RoyaltiesData> {
-  const { year, month, brandId, itemType } = royaltiesParams.parse(params);
+  const { year, month, brandId, itemType } = oneBrandParams.parse(params);
   const operations = await createHashavshevetExportOperations();
   const [contexts, companyId] = await Promise.all([
     operations.readBrandContexts({ year, month }),
@@ -301,6 +301,26 @@ export async function loadRoyaltiesData(params: unknown): Promise<RoyaltiesData>
   ]);
   const context = contexts.find((item) => item.brandId === brandId) ?? null;
   return { context, companyId, itemType, year, month };
+}
+
+const oneBrandParams = royaltiesParams.required({ brandId: true });
+
+/** Every exportable brand's context, each with its own Hashavshevet company. */
+export async function loadAllRoyaltiesData(
+  params: unknown,
+): Promise<readonly RoyaltiesData[]> {
+  const { year, month, itemType } = royaltiesParams.parse(params);
+  const operations = await createHashavshevetExportOperations();
+  const contexts = await operations.readBrandContexts({ year, month });
+  return Promise.all(
+    contexts.map(async (context) => ({
+      context,
+      companyId: await readBrandCompanyId(context.brandId),
+      itemType,
+      year,
+      month,
+    })),
+  );
 }
 
 function apiRowOf(row: HashavshevetRow): ApiRow {
@@ -351,6 +371,32 @@ export function buildRoyaltiesRows(
   }
 }
 
+export const NO_BRANDS_MESSAGE = "אין מותגים זמינים לייצוא";
+
+/**
+ * Every brand in one send, all or nothing like the Excel ZIP: one brand that is
+ * not ready blocks the lot. Each brand is built exactly as its own send would
+ * be (same row keys, same 5000+ references), so the rows land identically.
+ */
+export function buildRoyaltiesBatch(
+  brands: readonly RoyaltiesData[],
+): { rows: BuiltRow[]; blockingErrors: string[] } {
+  if (brands.length === 0) return { rows: [], blockingErrors: [NO_BRANDS_MESSAGE] };
+  const built = brands.map(buildRoyaltiesRows);
+  const blockingErrors = built.flatMap((result) => result.blockingErrors);
+  if (blockingErrors.length > 0) return { rows: [], blockingErrors };
+  return { rows: built.flatMap((result) => result.rows), blockingErrors: [] };
+}
+
+async function buildRoyalties(
+  params: unknown,
+): Promise<{ rows: BuiltRow[]; blockingErrors: string[] }> {
+  const { brandId } = royaltiesParams.parse(params);
+  return brandId
+    ? buildRoyaltiesRows(await loadRoyaltiesData(params))
+    : buildRoyaltiesBatch(await loadAllRoyaltiesData(params));
+}
+
 /** The inverse of toBuiltRow's key: `franchiseeId|YYYY-MM|itemType`. */
 const ROW_KEY = /^(.+)\|(\d{4})-(\d{2})\|(royalty|marketing)$/;
 
@@ -381,6 +427,6 @@ export const royaltiesExport: ExportDefinition = {
   type: "royalties",
   plugin: "imovein",
   labelHe: exportLabels.royalties,
-  build: async (params) => buildRoyaltiesRows(await loadRoyaltiesData(params)),
+  build: buildRoyalties,
   onApproved: (_sendId, deliveredRowKeys) => markRoyaltiesApproved(deliveredRowKeys),
 };

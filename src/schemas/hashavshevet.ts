@@ -31,8 +31,14 @@ export const supplierCommissionsParams = z.object({
   onlyApproved: z.boolean().default(true),
 });
 
-/** The billing route's `mode=file` query: one brand, one item type, one month. */
-export const royaltiesParams = exportFileQuerySchema.omit({ mode: true });
+/**
+ * The billing route's `mode=file` query: one item type, one month, and one
+ * brand — or, without `brandId`, every brand at once ("שלח את כל התמלוגים").
+ * Both build the same row keys, so a row sent either way is never sent twice.
+ */
+export const royaltiesParams = exportFileQuerySchema
+  .omit({ mode: true })
+  .partial({ brandId: true });
 
 export const clientCommissionsParams = z.object({
   sessionId: id,

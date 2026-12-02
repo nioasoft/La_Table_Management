@@ -69,6 +69,14 @@ describe("exportTypeSchema", () => {
 });
 
 describe("exportParamsSchema (discriminated union on exportType)", () => {
+  it("accepts royalties without a brand: every brand at once", () => {
+    const { brandId: _brandId, ...allBrands } = royaltiesParams;
+    expect(exportParamsSchema.safeParse({ exportType: "royalties", params: allBrands }).success).toBe(true);
+  });
+  it("still rejects unknown royalties params", () => {
+    const params = { ...royaltiesParams, brand: "b1" };
+    expect(exportParamsSchema.safeParse({ exportType: "royalties", params }).success).toBe(false);
+  });
   it("rejects an unknown exportType", () => {
     expect(exportParamsSchema.safeParse({ exportType: "bank", params: {} }).success).toBe(false);
   });

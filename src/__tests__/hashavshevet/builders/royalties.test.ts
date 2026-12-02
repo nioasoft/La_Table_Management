@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BrandExportContext, ExportBillingRow } from "@/app/api/franchisee-billing/hashavshevet-export/route";
 import {
+  buildRoyaltiesBatch,
   buildRoyaltiesRows,
   loadRoyaltiesData,
   markRoyaltiesApproved,
@@ -185,6 +186,63 @@ describe("royaltiesExport", () => {
   it("rejects params that fail the schema before touching the database", async () => {
     await expect(loadRoyaltiesData({ year: 2026, month: 13, brandId: "brand-1", itemType: "royalty" })).rejects.toThrow();
     expect(readBrandContexts).not.toHaveBeenCalled();
+  });
+
+  it("without a brand, sends every brand's rows to that brand's own company", async () => {
+    readBrandContexts.mockResolvedValue([
+      context(),
+      {
+        brandId: "brand-2",
+        brandCode: "KING_KONG",
+        brandName: "קינג קונג",
+        rows: [billing({ billingId: "billing-2", franchiseeId: "franchisee-2", accountKeySnapshot: "קינג" })],
+      },
+    ]);
+    readBrandCompanyId.mockImplementation(async (brandId: string) =>
+      brandId === "brand-1" ? "company-1" : "company-2",
+    );
+
+    const result = await royaltiesExport.build({ year: 2026, month: 6, itemType: "royalty" });
+
+    expect(readBrandContexts).toHaveBeenCalledTimes(1);
+    expect(result.blockingErrors).toEqual([]);
+    expect(result.rows.map((r) => [r.rowKey, r.companyId, r.display["מספר מסמך"]])).toEqual([
+      ["franchisee-1|2026-06|royalty", "company-1", "5000"],
+      ["franchisee-2|2026-06|royalty", "company-2", "5000"],
+    ]);
+  });
+
+  it("without a brand, sends nothing while any brand is not ready", async () => {
+    readBrandContexts.mockResolvedValue([
+      context(),
+      { ...context([billing({ franchiseeId: "franchisee-2", franchiseeName: "חורב", status: "draft" })]), brandId: "brand-2", brandName: "קינג קונג" },
+    ]);
+    readBrandCompanyId.mockResolvedValue("company-1");
+
+    const result = await royaltiesExport.build({ year: 2026, month: 6, itemType: "marketing" });
+
+    expect(result.rows).toEqual([]);
+    expect(result.blockingErrors).toEqual(["לא ניתן לייצא קינג קונג: 0/1. חסרים: חורב"]);
+  });
+
+  it("without a brand, blocks when there is no brand to send", async () => {
+    readBrandContexts.mockResolvedValue([]);
+
+    const result = await royaltiesExport.build({ year: 2026, month: 6, itemType: "royalty" });
+
+    expect(result).toEqual({ rows: [], blockingErrors: ["אין מותגים זמינים לייצוא"] });
+  });
+});
+
+describe("buildRoyaltiesBatch", () => {
+  it("is the per-brand build, joined", () => {
+    const one = data();
+    const two = data({ context: { ...context(), brandId: "brand-2" }, companyId: "company-2" });
+
+    expect(buildRoyaltiesBatch([one, two]).rows).toEqual([
+      ...buildRoyaltiesRows(one).rows,
+      ...buildRoyaltiesRows(two).rows,
+    ]);
   });
 });
 
