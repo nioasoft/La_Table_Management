@@ -14,11 +14,46 @@ import {
   type UpdateFranchiseeDataWithStatusChange,
 } from "@/data-access/franchisees";
 import { createAuditContext } from "@/data-access/auditLog";
+import { createFranchiseeBillingRebillOperations } from "@/data-access/franchisee-billing-rebill";
+import { rebillFranchiseeDrafts } from "@/lib/franchisee-billing-rebill";
 import { franchiseeRoyaltyPatchSchema } from "@/schemas/franchisee-royalty";
+import type { FranchiseeBillingRebillResult } from "@/schemas/franchisee-billing-rebill";
 import { z } from "zod";
 
 interface RouteContext {
   params: Promise<{ franchiseeId: string }>;
+}
+
+type RebillOutcome =
+  | { readonly billingRebill: FranchiseeBillingRebillResult }
+  | { readonly billingRebillError: string };
+
+/**
+ * A draft month is billed with the settings it was processed under, so a scale
+ * edited afterwards must recalculate it here — otherwise the month keeps the old
+ * rate until someone thinks to re-run the file. A failure never undoes the save.
+ */
+async function rebillOpenDrafts(franchiseeId: string): Promise<RebillOutcome> {
+  try {
+    const operations = await createFranchiseeBillingRebillOperations();
+    const billingRebill = await rebillFranchiseeDrafts(franchiseeId, operations);
+    if (billingRebill.updated.length > 0 || billingRebill.skipped.length > 0) {
+      console.info("[franchisee-royalty-rebill] Open drafts recalculated", {
+        franchiseeId,
+        ...billingRebill,
+      });
+    }
+    return { billingRebill };
+  } catch (error: unknown) {
+    console.error("[franchisee-royalty-rebill] Recalculation failed", {
+      franchiseeId,
+      error,
+    });
+    return {
+      billingRebillError:
+        "ההגדרות נשמרו, אבל החישוב מחדש של החיוב הפתוח נכשל. יש ללחוץ \"עבדי מחדש\" ליד קובץ המקור במסך החיובים.",
+    };
+  }
 }
 
 /**
@@ -210,7 +245,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
-    return NextResponse.json({ franchisee: updatedFranchisee });
+    const rebill = royaltyPatch ? await rebillOpenDrafts(franchiseeId) : {};
+    return NextResponse.json({ franchisee: updatedFranchisee, ...rebill });
   } catch (error) {
     console.error("Error updating franchisee:", error);
     if (error instanceof z.ZodError) {

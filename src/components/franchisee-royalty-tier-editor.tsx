@@ -32,6 +32,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout";
+import {
+  readRebillNotes,
+  type RebillNotes,
+} from "@/lib/franchisee-billing-rebill";
 import type { RoyaltyTier, RoyaltyTierBasis } from "@/lib/royalty";
 import {
   franchiseeRoyaltyPatchSchema,
@@ -40,6 +44,7 @@ import {
 } from "@/schemas/franchisee-royalty";
 
 const DEFAULT_DISPLAY_VAT_RATE = 0.18;
+const NO_REBILL_NOTES: RebillNotes = { lines: [], error: null };
 const numberFormatter = new Intl.NumberFormat("he-IL", {
   maximumFractionDigits: 2,
 });
@@ -183,6 +188,7 @@ export function FranchiseeRoyaltyTierEditor({
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [rebillNotes, setRebillNotes] = useState<RebillNotes>(NO_REBILL_NOTES);
   const [serverVatRate, setServerVatRate] = useState(
     DEFAULT_DISPLAY_VAT_RATE,
   );
@@ -224,6 +230,7 @@ export function FranchiseeRoyaltyTierEditor({
   const updateDraft = (updater: (current: RoyaltyDraft) => RoyaltyDraft) => {
     setDraft(updater);
     setSuccessMessage(null);
+    setRebillNotes(NO_REBILL_NOTES);
   };
 
   const updateTier = (
@@ -265,6 +272,7 @@ export function FranchiseeRoyaltyTierEditor({
   const save = async (confirmed: boolean) => {
     setError(null);
     setSuccessMessage(null);
+    setRebillNotes(NO_REBILL_NOTES);
     const validation = franchiseeRoyaltyPatchSchema.safeParse(
       createFranchiseeRoyaltyPatch(draft, confirmed),
     );
@@ -315,13 +323,18 @@ export function FranchiseeRoyaltyTierEditor({
         marketingFeeRate: validation.data.marketingFeeRate.toString(),
       }),
     );
+    const notes = readRebillNotes(await response.json().catch(() => null));
     onSaved(validation.data);
     const message = confirmed
       ? "מדרגות התמלוגים נשמרו ואושרו"
       : "הגדרות התמלוגים נשמרו";
     setSuccessMessage(message);
+    setRebillNotes(notes);
     setIsSaving(false);
-    toast.success(message);
+    toast.success(message, {
+      description: notes.lines.length ? notes.lines.join(" ") : undefined,
+    });
+    if (notes.error) toast.error(notes.error);
   };
 
   return (
@@ -374,9 +387,20 @@ export function FranchiseeRoyaltyTierEditor({
         <Alert variant="success">
           <CheckCircle2 className="h-4 w-4" />
           <AlertTitle>{successMessage}</AlertTitle>
-          <AlertDescription>
-            הערכים המוצגים כעת הם הערכים שנשמרו לזכיין.
+          <AlertDescription className="space-y-1">
+            <p>הערכים המוצגים כעת הם הערכים שנשמרו לזכיין.</p>
+            {rebillNotes.lines.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
           </AlertDescription>
+        </Alert>
+      )}
+
+      {rebillNotes.error && (
+        <Alert variant="warning">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>החיוב הפתוח לא עודכן</AlertTitle>
+          <AlertDescription>{rebillNotes.error}</AlertDescription>
         </Alert>
       )}
 
