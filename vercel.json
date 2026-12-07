@@ -43,6 +43,10 @@
     {
       "path": "/api/cron/retry-ezcount-links",
       "schedule": "30 7 * * *"
+    },
+    {
+      "path": "/api/cron/debt-reminders",
+      "schedule": "15 6 * * *"
     }
   ]
 }

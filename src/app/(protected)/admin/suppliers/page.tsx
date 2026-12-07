@@ -133,6 +133,9 @@ interface SupplierFormData {
   commissionExceptions: CommissionExceptionFormData[];
   bkmvAliases: string[];
   hashavshevetCode: string;
+  paymentEmail: string;
+  /** "" = plain שוטף+30. */
+  paymentDayOfMonth: string;
   fiscalYearStartMonth: number;
   franchiseeFundEnabled: boolean;
   franchiseeFundPercentage: string;
@@ -167,6 +170,8 @@ const initialFormData: SupplierFormData = {
   commissionExceptions: [],
   bkmvAliases: [],
   hashavshevetCode: "",
+  paymentEmail: "",
+  paymentDayOfMonth: "",
   fiscalYearStartMonth: 1,
   franchiseeFundEnabled: false,
   franchiseeFundPercentage: "",
@@ -553,6 +558,8 @@ export default function AdminSuppliersPage() {
       commissionExceptions: commissionExceptionsToFormData(supplier.commissionExceptions as CommissionException[] | null | undefined),
       bkmvAliases: supplier.bkmvAliases || [],
       hashavshevetCode: supplier.hashavshevetCode || "",
+      paymentEmail: supplier.paymentEmail || "",
+      paymentDayOfMonth: supplier.paymentDayOfMonth ? String(supplier.paymentDayOfMonth) : "",
       fiscalYearStartMonth: supplier.fiscalYearStartMonth ?? 1,
       franchiseeFundEnabled: supplier.franchiseeFundEnabled || false,
       franchiseeFundPercentage: supplier.franchiseeFundPercentage || "",
@@ -1215,6 +1222,39 @@ export default function AdminSuppliersPage() {
                       />
                       <p className="text-xs text-muted-foreground">
                         קוד הספק במערכת חשבשבת לייבוא עמלות
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="paymentEmail">{he.admin.suppliers.form.fields.paymentEmail}</Label>
+                      <Input
+                        id="paymentEmail"
+                        type="email"
+                        dir="ltr"
+                        value={formData.paymentEmail}
+                        onChange={(e) => setFormData({ ...formData, paymentEmail: e.target.value })}
+                        placeholder={formData.contactEmail || "name@example.com"}
+                        disabled={isSubmitting}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        {he.admin.suppliers.form.fields.paymentEmailHint}
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="paymentDayOfMonth">{he.admin.suppliers.form.fields.paymentDayOfMonth}</Label>
+                      <Input
+                        id="paymentDayOfMonth"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={31}
+                        step={1}
+                        value={formData.paymentDayOfMonth}
+                        onChange={(e) => setFormData({ ...formData, paymentDayOfMonth: e.target.value })}
+                        placeholder={he.admin.suppliers.form.fields.paymentDayOfMonthPlaceholder}
+                        disabled={isSubmitting}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        {he.admin.suppliers.form.fields.paymentDayOfMonthHint}
                       </p>
                     </div>
                   </div>

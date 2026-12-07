@@ -14,7 +14,8 @@ export type CronJobName =
   | "inbound-review-summary"
   | "franchisee-alias-collision"
   | "build-reconciliation-sessions"
-  | "retry-ezcount-links";
+  | "retry-ezcount-links"
+  | "debt-reminders";
 
 export type CronTriggerType = "cron" | "manual";
 

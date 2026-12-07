@@ -575,6 +575,12 @@ export const he = {
           taxIdPlaceholder: "מספר עוסק מורשה",
           paymentTerms: "תנאי תשלום",
           paymentTermsPlaceholder: "לדוגמה: שוטף + 30",
+          paymentEmail: "מייל לתשלום",
+          paymentEmailHint: "לכאן נשלחות תזכורות התשלום על עמלות פתוחות. ריק = מייל איש הקשר.",
+          paymentDayOfMonth: "יום תשלום קבוע בחודש",
+          paymentDayOfMonthPlaceholder: "ריק = שוטף+30",
+          paymentDayOfMonthHint:
+            "ספק שמשלם תמיד באותו יום בחודש: התזכורת הראשונה יוצאת יום אחרי היום הזה, ולא לפני שוטף+30. לדוגמה 5 = תזכורת ראשונה ב-6 לחודש, ורק אם הגיול של אותו בוקר מראה שלא שולם.",
 
           isActive: "פעיל",
           inactiveFrom: "לא פעיל מתאריך",
@@ -3319,6 +3325,7 @@ export const he = {
       hashavshevetExport: "ייצוא לחשבשבת",
       hashavshevetSends: "שליחות לחשבשבת",
       hashavshevetSettings: "הגדרות חשבשבת",
+      debtAging: "גיול חובות ספקים",
       generalReports: "דוחות כלליים",
 
       // Settings

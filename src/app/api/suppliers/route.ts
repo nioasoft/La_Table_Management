@@ -14,6 +14,7 @@ import {
 } from "@/data-access/suppliers";
 import { randomUUID } from "crypto";
 import { inactiveFromError } from "@/lib/supplier-activity";
+import { paymentDaySchema, paymentEmailSchema } from "@/schemas/debt-aging";
 import type { SupplierFileMapping, CommissionException } from "@/db/schema";
 
 /**
@@ -89,6 +90,8 @@ export async function POST(request: NextRequest) {
       franchiseeFundEnabled,
       franchiseeFundPercentage,
       isKosher,
+      paymentEmail,
+      paymentDayOfMonth,
     } = body;
 
     // Validate required fields
@@ -154,6 +157,16 @@ export async function POST(request: NextRequest) {
       ? bkmvAliases.filter((a: string) => typeof a === "string" && a.trim() !== "").map((a: string) => a.trim())
       : null;
 
+    // Debt-aging reminders: where they go and the supplier's fixed payment day.
+    const parsedPaymentEmail = paymentEmailSchema.safeParse(paymentEmail ?? null);
+    if (!parsedPaymentEmail.success) {
+      return NextResponse.json({ error: parsedPaymentEmail.error.issues[0]?.message }, { status: 400 });
+    }
+    const parsedPaymentDay = paymentDaySchema.safeParse(paymentDayOfMonth ?? null);
+    if (!parsedPaymentDay.success) {
+      return NextResponse.json({ error: parsedPaymentDay.error.issues[0]?.message }, { status: 400 });
+    }
+
     const supplierId = randomUUID();
     const dateError = inactiveFromError(isActive !== false, inactiveFrom);
     if (dateError) {
@@ -190,6 +203,8 @@ export async function POST(request: NextRequest) {
       isActive: isActive !== undefined ? isActive : true,
       inactiveFrom: isActive === false ? inactiveFrom : null,
       isKosher: isKosher !== undefined ? isKosher : true,
+      paymentEmail: parsedPaymentEmail.data || null,
+      paymentDayOfMonth: parsedPaymentDay.data,
       createdBy: user.id,
     });
 
