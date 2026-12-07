@@ -295,6 +295,11 @@ export function Sidebar({ userRole, userName, userEmail, mobile }: SidebarProps)
                 href: "/admin/hashavshevet",
                 icon: <Settings className="h-4 w-4" />,
               },
+              {
+                label: he.sidebar.subNavigation.debtAging,
+                href: "/admin/debt-aging",
+                icon: <Coins className="h-4 w-4" />,
+              },
             ],
           },
           {

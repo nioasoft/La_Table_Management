@@ -536,6 +536,17 @@ export const hashavshevetCompany = pgTable(
     liveFrom: date("live_from"),
     /** true: sends land in Hashavshevet's temp batch and wait for approval. */
     requiresApproval: boolean("requires_approval").default(true).notNull(),
+    /** Debt-aging reminders to suppliers. false = the cron only plans (dry run), never emails. */
+    debtRemindersEnabled: boolean("debt_reminders_enabled").default(false).notNull(),
+    /** Last successful aging pull; reminders only trust a snapshot pulled today. */
+    debtSyncedAt: timestamp("debt_synced_at"),
+    /** Last aging pull failure (e.g. no `reports` permission); null after a success. */
+    debtSyncError: text("debt_sync_error"),
+    /**
+     * Sort code (קוד מיון) of the commission-supplier accounts in this company.
+     * null = the company collects no supplier commissions; its aging is never pulled.
+     */
+    debtSortCode: integer("debt_sort_code"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     updatedBy: text("updated_by").references(() => user.id, {
@@ -655,6 +666,14 @@ export const supplier = pgTable(
     // Hashavshevet code - supplier's code in the Hashavshevet accounting system
     // Used for exporting commission data for import into Hashavshevet
     hashavshevetCode: text("hashavshevet_code"),
+    // Where payment (debt-aging) reminders go; null = contactEmail, then secondaryContactEmail.
+    paymentEmail: text("payment_email"),
+    // Stops debt-aging reminders for this supplier (e.g. a disputed invoice).
+    debtRemindersPaused: boolean("debt_reminders_paused").default(false).notNull(),
+    // Day of the month (1-31) this supplier always pays; null = plain שוטף+30.
+    // Payment is then expected on that day on or after שוטף+30, and the first
+    // reminder goes out the day after it. 31 in a short month = its last day.
+    paymentDayOfMonth: integer("payment_day_of_month"),
     // Fiscal year start month (1-12) for suppliers with non-calendar fiscal years
     // null = January (default calendar year). Example: 4 = April (Leumi Card: Apr-Mar)
     fiscalYearStartMonth: integer("fiscal_year_start_month"),
@@ -693,6 +712,10 @@ export const supplier = pgTable(
     index("idx_supplier_code").on(table.code),
     index("idx_supplier_is_active").on(table.isActive),
     index("idx_supplier_is_hidden").on(table.isHidden),
+    check(
+      "supplier_payment_day_of_month_check",
+      sql`${table.paymentDayOfMonth} IS NULL OR ${table.paymentDayOfMonth} BETWEEN 1 AND 31`,
+    ),
   ]
 );
 
@@ -4413,3 +4436,80 @@ export const hashavshevetSentRow = pgTable(
 );
 
 export type HashavshevetSentRow = typeof hashavshevetSentRow.$inferSelect;
+
+// Encrypted Hashavshevet report definitions (H-Connect `reports` plugin), as
+// Hashavshevet support ships them: `{encrypt_reportData, params_data}`. Kept in
+// the DB, not the (public) repo. Seeded by scripts/seed-hashavshevet-reports.ts.
+export const hashavshevetReport = pgTable("hashavshevet_report", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  /** "aging" | "ledger" | "trial_balance" */
+  code: text("code").notNull().unique(),
+  nameHe: text("name_he").notNull(),
+  encryptReportData: text("encrypt_report_data").notNull(),
+  paramsData: jsonb("params_data").$type<Array<Record<string, string>>>().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type HashavshevetReport = typeof hashavshevetReport.$inferSelect;
+
+// Latest aging snapshot: what each supplier owes each brand company. Replaced
+// per company on every successful pull. openAmount > 0 = the supplier owes us.
+export const supplierOpenDebt = pgTable(
+  "supplier_open_debt",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    supplierId: text("supplier_id")
+      .notNull()
+      .references(() => supplier.id, { onDelete: "cascade" }),
+    accountKey: text("account_key").notNull(),
+    openAmount: decimal("open_amount", { precision: 14, scale: 2 }).notNull(),
+    /** YYYY-MM-DD of the oldest open movement on the account. */
+    oldestOpenDate: date("oldest_open_date").notNull(),
+    oldestReference: text("oldest_reference"),
+    syncedAt: timestamp("synced_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_supplier_open_debt_company_supplier").on(table.companyId, table.supplierId),
+    index("idx_supplier_open_debt_supplier").on(table.supplierId),
+  ],
+);
+
+export type SupplierOpenDebt = typeof supplierOpenDebt.$inferSelect;
+
+// One row per supplier per day a reminder was attempted. The unique index is
+// the dedup guard: a supplier never gets two reminders on the same day.
+export const debtReminderLog = pgTable(
+  "debt_reminder_log",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    supplierId: text("supplier_id")
+      .notNull()
+      .references(() => supplier.id, { onDelete: "cascade" }),
+    /** Israel-local YYYY-MM-DD. */
+    sentOn: date("sent_on").notNull(),
+    /** "sending" | "sent" | "failed" */
+    status: text("status").notNull(),
+    toEmail: text("to_email").notNull(),
+    totalAmount: decimal("total_amount", { precision: 14, scale: 2 }).notNull(),
+    oldestOpenDate: date("oldest_open_date").notNull(),
+    dueDate: date("due_date").notNull(),
+    /** Per-company amounts as they appeared in the email. */
+    details: jsonb("details").$type<Array<{ companyName: string; amount: number; oldestOpenDate: string }>>(),
+    error: text("error"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("uq_debt_reminder_log_supplier_day").on(table.supplierId, table.sentOn)],
+);
+
+export type DebtReminderLog = typeof debtReminderLog.$inferSelect;

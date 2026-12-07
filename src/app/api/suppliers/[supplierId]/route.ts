@@ -17,6 +17,7 @@ import {
 import { createAuditContext } from "@/data-access/auditLog";
 import { cancelFileRequestsNoLongerOwed } from "@/data-access/fileRequests";
 import { inactiveFromError } from "@/lib/supplier-activity";
+import { paymentDaySchema, paymentEmailSchema } from "@/schemas/debt-aging";
 import type { UpdateSupplierDataWithCommissionChange } from "@/data-access/suppliers";
 import type { SupplierFileMapping, CommissionException } from "@/db/schema";
 
@@ -98,6 +99,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       commissionExceptions,
       bkmvAliases,
       hashavshevetCode,
+      paymentEmail,
+      paymentDayOfMonth,
       fiscalYearStartMonth,
       franchiseeFundEnabled,
       franchiseeFundPercentage,
@@ -236,6 +239,24 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     // Handle Hashavshevet code update
     if (hashavshevetCode !== undefined) {
       updateData.hashavshevetCode = hashavshevetCode?.trim() || null;
+    }
+
+    // Where debt-aging payment reminders go; empty = the contact email.
+    if (paymentEmail !== undefined) {
+      const parsedEmail = paymentEmailSchema.safeParse(paymentEmail);
+      if (!parsedEmail.success) {
+        return NextResponse.json({ error: parsedEmail.error.issues[0]?.message }, { status: 400 });
+      }
+      updateData.paymentEmail = parsedEmail.data || null;
+    }
+
+    // The day of the month this supplier always pays; empty = plain שוטף+30.
+    if (paymentDayOfMonth !== undefined) {
+      const parsedDay = paymentDaySchema.safeParse(paymentDayOfMonth);
+      if (!parsedDay.success) {
+        return NextResponse.json({ error: parsedDay.error.issues[0]?.message }, { status: 400 });
+      }
+      updateData.paymentDayOfMonth = parsedDay.data;
     }
 
     // Handle fiscal year start month update

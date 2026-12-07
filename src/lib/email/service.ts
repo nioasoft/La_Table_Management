@@ -289,8 +289,10 @@ export async function sendDirectEmail(options: {
   entityType?: string;
   entityId?: string;
   metadata?: Record<string, unknown>;
+  /** Defaults to the office mailbox. */
+  replyTo?: string | string[];
 }): Promise<SendEmailResult> {
-  const { to, subject, html, text, entityType, entityId, metadata } = options;
+  const { to, subject, html, text, entityType, entityId, metadata, replyTo } = options;
   const fromEmail = EMAIL_DEFAULTS.fromEmail;
   const fromName = EMAIL_DEFAULTS.fromName;
 
@@ -320,7 +322,7 @@ export async function sendDirectEmail(options: {
         subject,
         html,
         text,
-        replyTo: "office@latable.co.il",
+        replyTo: replyTo ?? "office@latable.co.il",
         headers: {
           "List-Unsubscribe": "<mailto:office@latable.co.il?subject=unsubscribe>",
           "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",

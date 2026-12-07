@@ -18,11 +18,14 @@ const signature = emailTranslations.signature;
 interface EmailLayoutProps {
   preview: string;
   children: React.ReactNode;
+  /** The email asks the recipient to reply, so the "do not reply" notice would contradict it. */
+  repliesWelcome?: boolean;
 }
 
 export function EmailLayout({
   preview,
   children,
+  repliesWelcome = false,
 }: EmailLayoutProps) {
   return (
     <Html lang="he" dir="rtl">
@@ -32,40 +35,49 @@ export function EmailLayout({
       </Head>
       <Preview>{preview}</Preview>
       <Body style={main}>
-        <Container style={container}>
-          {children}
-          <Hr style={hr} />
-          {/* Signature Block */}
-          <Section style={signatureSection}>
-            <Text style={signatureName}>{signature.name}</Text>
-            <Text style={signatureCompany}>{signature.company}</Text>
-            <Text style={signatureAddress}>{signature.address}</Text>
-            <Text style={signaturePhone}>{signature.phone}</Text>
-          </Section>
-          <Hr style={brandsDivider} />
-          {/* Brand Names */}
-          <Section style={brandsSection}>
-            <Row>
-              {signature.brands.map((brand) => (
-                <Column key={brand.name} style={brandColumn}>
-                  <Text style={brandStyle(brand)}>{brand.name}</Text>
-                </Column>
-              ))}
-            </Row>
-          </Section>
-          <Hr style={hrLight} />
-          <Section style={footerSection}>
-            <Text style={footerTextStyle}>
-              {emailTranslations.layout.autoEmailNotice}
-            </Text>
-          </Section>
-        </Container>
+        {/* Gmail strips <html dir> and <body> attributes: RTL must live inside the body. */}
+        <div dir="rtl" style={rtl}>
+          <Container dir="rtl" style={container}>
+            {children}
+            <Hr style={hr} />
+            {/* Signature Block */}
+            <Section style={signatureSection}>
+              <Text style={signatureName}>{signature.name}</Text>
+              <Text style={signatureCompany}>{signature.company}</Text>
+              <Text style={signatureAddress}>{signature.address}</Text>
+              <Text style={signaturePhone}>{signature.phone}</Text>
+            </Section>
+            <Hr style={brandsDivider} />
+            {/* Brand Names */}
+            <Section style={brandsSection}>
+              <Row>
+                {signature.brands.map((brand) => (
+                  <Column key={brand.name} style={brandColumn}>
+                    <Text style={brandStyle(brand)}>{brand.name}</Text>
+                  </Column>
+                ))}
+              </Row>
+            </Section>
+            {!repliesWelcome && (
+              <>
+                <Hr style={hrLight} />
+                <Section style={footerSection}>
+                  <Text style={footerTextStyle}>
+                    {emailTranslations.layout.autoEmailNotice}
+                  </Text>
+                </Section>
+              </>
+            )}
+          </Container>
+        </div>
       </Body>
     </Html>
   );
 }
 
 // Styles
+const rtl: React.CSSProperties = { direction: "rtl", textAlign: "right" };
+
 const main: React.CSSProperties = {
   backgroundColor: "#f6f9fc",
   fontFamily:
@@ -140,7 +152,7 @@ const brandColumn: React.CSSProperties = {
 };
 
 function brandStyle(
-  brand: (typeof signature.brands)[number]
+  brand: (typeof signature.brands)[number],
 ): React.CSSProperties {
   return {
     color: brand.color,
