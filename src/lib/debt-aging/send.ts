@@ -23,6 +23,29 @@ export function reminderVariables(plan: SupplierPlan): Record<string, string> {
   };
 }
 
+export interface RenderedReminder {
+  subject: string;
+  html: string;
+  text: string;
+  replyTo: string[];
+}
+
+/** What the screen shows for "נוסח המייל": the rendered email plus where it goes. */
+export interface DebtReminderPreview {
+  supplierName: string;
+  to: string | null;
+  replyTo: string[];
+  subject: string;
+  html: string;
+}
+
+/** Exactly what a supplier's reminder carries. The send and the screen's preview both use it. */
+export async function renderDebtReminder(plan: SupplierPlan): Promise<RenderedReminder> {
+  const vars = reminderVariables(plan);
+  const { html, text } = await renderTemplateWithFallback(DEBT_REMINDER_TEMPLATE_CODE, () => DebtReminderEmail(vars), vars);
+  return { subject: debtCopy.emailSubject, html, text, replyTo: debtReplyTo(process.env.DEBT_REMINDER_REPLY_TO) };
+}
+
 /**
  * Sends one supplier's reminder for `today`. The log row is claimed first, so
  * a crash between claim and send leaves "sending" (counted as sent) rather
@@ -42,18 +65,13 @@ export async function sendDebtReminder(plan: SupplierPlan, today: string): Promi
   if (!claimId) return "already_claimed";
 
   try {
-    const vars = reminderVariables(plan);
-    const { html, text } = await renderTemplateWithFallback(
-      DEBT_REMINDER_TEMPLATE_CODE,
-      () => DebtReminderEmail(vars),
-      vars
-    );
+    const { subject, html, text, replyTo } = await renderDebtReminder(plan);
     const result = await sendDirectEmail({
       to: plan.email,
-      subject: debtCopy.emailSubject,
+      subject,
       html,
       text,
-      replyTo: debtReplyTo(process.env.DEBT_REMINDER_REPLY_TO),
+      replyTo,
       entityType: "debt_reminder",
       entityId: plan.supplierId,
       metadata: { supplierId: plan.supplierId, dueDate: plan.dueDate, totalOwed: plan.totalOwed },
