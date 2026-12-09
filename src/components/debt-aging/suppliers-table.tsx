@@ -1,13 +1,15 @@
 "use client";
 
-import { Eye } from "lucide-react";
-import { useState } from "react";
+import { Eye, Search, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { debtCopy, formatIsraeliDate, formatShekels, shortCompanyName } from "@/lib/debt-aging/copy";
+import { filterPlans } from "@/lib/debt-aging/filter";
 import type { PlanStatus, SupplierPlan } from "@/lib/debt-aging/reminders";
 import { usePatchDebtSupplier } from "@/queries/debt-aging";
 
@@ -25,6 +27,9 @@ const STATUS_VARIANT: Record<PlanStatus, BadgeVariant> = {
   already_sent: "info",
   not_workday: "info",
 };
+
+/** Header cells below: supplier … pause. The "no match" row spans them all. */
+const COLUMN_COUNT = 10;
 
 interface PlanRowProps {
   plan: SupplierPlan;
@@ -80,13 +85,52 @@ function PlanRow({ plan, saving, onPause, onPreview }: PlanRowProps) {
   );
 }
 
+interface SearchBoxProps {
+  value: string;
+  onChange: (value: string) => void;
+  shown: number;
+  total: number;
+}
+
+function SearchBox({ value, onChange, shown, total }: SearchBoxProps) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <div className="relative w-full max-w-sm">
+        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <Input
+          type="text"
+          aria-label={debtCopy.searchLabel}
+          placeholder={debtCopy.searchPlaceholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="ps-9 pe-9"
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={() => onChange("")}
+            aria-label={debtCopy.searchClear}
+            className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        )}
+      </div>
+      {value.trim() && <p className="text-sm text-muted-foreground">{debtCopy.searchCount(shown, total)}</p>}
+    </div>
+  );
+}
+
 /** Every owing supplier, largest debt first, with what today's run does for it. */
 export function SuppliersTable({ plans }: { plans: SupplierPlan[] }) {
   const patch = usePatchDebtSupplier();
   const [previewing, setPreviewing] = useState<{ id: string; name: string } | null>(null);
+  const [query, setQuery] = useState("");
+  const visible = useMemo(() => filterPlans(plans, query), [plans, query]);
   const cols = debtCopy.columns;
   return (
     <div className="overflow-x-auto">
+      <SearchBox value={query} onChange={setQuery} shown={visible.length} total={plans.length} />
       <Table>
         <TableHeader>
           <TableRow>
@@ -103,7 +147,14 @@ export function SuppliersTable({ plans }: { plans: SupplierPlan[] }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {plans.map((plan) => (
+          {visible.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={COLUMN_COUNT} className="py-8 text-center text-muted-foreground">
+                {debtCopy.searchEmpty}
+              </TableCell>
+            </TableRow>
+          )}
+          {visible.map((plan) => (
             <PlanRow
               key={plan.supplierId}
               plan={plan}
