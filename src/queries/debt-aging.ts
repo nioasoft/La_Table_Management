@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { CompanyOverview, DebtOverview } from "@/lib/debt-aging/overview";
+import type { DebtReminderPreview } from "@/lib/debt-aging/send";
 import type { CompanySyncResult } from "@/lib/debt-aging/sync";
 import { debtCopy } from "@/lib/debt-aging/copy";
 import type { DebtCompanyPatch, DebtSupplierPatch } from "@/schemas/debt-aging";
@@ -12,6 +13,7 @@ export type DebtOverviewDto = Omit<DebtOverview, "companies"> & { companies: Com
 export const debtAgingKeys = {
   all: ["debt-aging"] as const,
   overview: () => [...debtAgingKeys.all, "overview"] as const,
+  preview: (supplierId: string) => [...debtAgingKeys.all, "preview", supplierId] as const,
 };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -37,6 +39,15 @@ export function useDebtOverview() {
   return useQuery({
     queryKey: debtAgingKeys.overview(),
     queryFn: () => request<DebtOverviewDto>("/api/debt-aging"),
+  });
+}
+
+/** The reminder one supplier would get today, rendered on the server. Fetched only while the dialog is open. */
+export function useDebtReminderPreview(supplierId: string | null) {
+  return useQuery({
+    queryKey: debtAgingKeys.preview(supplierId ?? ""),
+    queryFn: () => request<DebtReminderPreview>(`/api/debt-aging/suppliers/${encodeURIComponent(supplierId ?? "")}/preview`),
+    enabled: supplierId !== null,
   });
 }
 

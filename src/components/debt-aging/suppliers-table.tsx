@@ -1,5 +1,7 @@
 "use client";
 
+import { Eye } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +10,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { debtCopy, formatIsraeliDate, formatShekels, shortCompanyName } from "@/lib/debt-aging/copy";
 import type { PlanStatus, SupplierPlan } from "@/lib/debt-aging/reminders";
 import { usePatchDebtSupplier } from "@/queries/debt-aging";
+
+import { ReminderPreviewDialog } from "./reminder-preview-dialog";
 
 type BadgeVariant = "success" | "warning" | "info" | "secondary" | "destructive" | "outline";
 
@@ -22,7 +26,14 @@ const STATUS_VARIANT: Record<PlanStatus, BadgeVariant> = {
   not_workday: "info",
 };
 
-function PlanRow({ plan, saving, onPause }: { plan: SupplierPlan; saving: boolean; onPause: (paused: boolean) => void }) {
+interface PlanRowProps {
+  plan: SupplierPlan;
+  saving: boolean;
+  onPause: (paused: boolean) => void;
+  onPreview: () => void;
+}
+
+function PlanRow({ plan, saving, onPause, onPreview }: PlanRowProps) {
   const paused = plan.status === "paused";
   return (
     <TableRow>
@@ -55,6 +66,12 @@ function PlanRow({ plan, saving, onPause }: { plan: SupplierPlan; saving: boolea
         {plan.email ?? <span className="text-destructive">{debtCopy.noEmail}</span>}
       </TableCell>
       <TableCell>
+        <Button size="sm" variant="outline" onClick={onPreview}>
+          <Eye className="size-4" aria-hidden />
+          {debtCopy.preview}
+        </Button>
+      </TableCell>
+      <TableCell>
         <Button size="sm" variant="outline" disabled={saving} onClick={() => onPause(!paused)}>
           {paused ? debtCopy.resume : debtCopy.pause}
         </Button>
@@ -66,6 +83,7 @@ function PlanRow({ plan, saving, onPause }: { plan: SupplierPlan; saving: boolea
 /** Every owing supplier, largest debt first, with what today's run does for it. */
 export function SuppliersTable({ plans }: { plans: SupplierPlan[] }) {
   const patch = usePatchDebtSupplier();
+  const [previewing, setPreviewing] = useState<{ id: string; name: string } | null>(null);
   const cols = debtCopy.columns;
   return (
     <div className="overflow-x-auto">
@@ -80,6 +98,7 @@ export function SuppliersTable({ plans }: { plans: SupplierPlan[] }) {
             <TableHead>{cols.lastSent}</TableHead>
             <TableHead>{cols.next}</TableHead>
             <TableHead>{cols.email}</TableHead>
+            <TableHead>{cols.preview}</TableHead>
             <TableHead>{cols.pause}</TableHead>
           </TableRow>
         </TableHeader>
@@ -95,10 +114,12 @@ export function SuppliersTable({ plans }: { plans: SupplierPlan[] }) {
                   { onError: (err) => toast.error(err.message || debtCopy.updateFailed) }
                 )
               }
+              onPreview={() => setPreviewing({ id: plan.supplierId, name: plan.supplierName })}
             />
           ))}
         </TableBody>
       </Table>
+      <ReminderPreviewDialog supplier={previewing} onClose={() => setPreviewing(null)} />
     </div>
   );
 }
