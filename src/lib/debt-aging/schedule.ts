@@ -3,9 +3,11 @@ import { isIsraelWorkday } from "@/lib/israel-workday";
 /**
  * Payment-reminder calendar for supplier commission debts (Reut, 2026-12-02).
  *
- * Due date is שוטף+30 from the oldest open invoice: end of that invoice's
- * month plus 30 days. Reminders go out on the due date, then after 5, 4, 3
- * and 2 more days, then every day until the debt is paid.
+ * Due date is שוטף+30 from the oldest open invoice: the last day of the month
+ * after that invoice's month. Reminders go out on the due date, then after 5,
+ * 4, 3 and 2 more business days, then every business day until the debt is
+ * paid. Fridays, Saturdays and Israeli holidays are neither sent on nor
+ * counted (Reut, 2026-12-13).
  *
  * A supplier with a fixed payment day (Asaf, 2026-12-06: "always pays on the
  * 5th") is expected on that day of the month, never before שוטף+30, and the
@@ -16,9 +18,9 @@ import { isIsraelWorkday } from "@/lib/israel-workday";
  */
 
 const DAY_MS = 86_400_000;
-/** Days after the due date that get a reminder before the daily phase starts. */
+/** Business days after the first reminder that get one before the daily phase starts. */
 const FIXED_SLOTS: readonly number[] = [0, 5, 9, 12];
-/** From this many days after the due date a reminder goes out every day. */
+/** From this many business days after the first reminder, one goes out every business day. */
 const DAILY_FROM = 14;
 /** A run of non-workdays longer than this would mean a broken calendar. */
 const MAX_WORKDAY_SEARCH = 30;
@@ -96,23 +98,9 @@ export function firstReminderDate(invoiceDate: string, paymentDay: number | null
   return paymentDay === null ? expected : addDays(expected, 1);
 }
 
-/** Whether a reminder belongs on day `daysAfterDue` (0 = the due date itself). */
-export function isReminderSlot(daysAfterDue: number): boolean {
-  return daysAfterDue >= DAILY_FROM || FIXED_SLOTS.includes(daysAfterDue);
-}
-
-/** The last reminder day on or before `today`, or null before the due date. */
-export function latestSlotOnOrBefore(startDate: string, today: string): string | null {
-  let n = daysBetween(startDate, today);
-  if (n < 0) return null;
-  while (!isReminderSlot(n)) n--;
-  return addDays(startDate, n);
-}
-
-function firstSlotAfter(startDate: string, day: string): string {
-  let n = Math.max(0, daysBetween(startDate, day) + 1);
-  while (!isReminderSlot(n)) n++;
-  return addDays(startDate, n);
+/** Whether a reminder belongs on business day `n` of the calendar (0 = the first reminder). */
+export function isReminderSlot(n: number): boolean {
+  return n >= DAILY_FROM || FIXED_SLOTS.includes(n);
 }
 
 function nextWorkdayOnOrAfter(day: string, isWorkday: IsWorkday): string {
@@ -123,23 +111,57 @@ function nextWorkdayOnOrAfter(day: string, isWorkday: IsWorkday): string {
   return day;
 }
 
+function lastWorkdayOnOrBefore(day: string, isWorkday: IsWorkday): string {
+  for (let i = 0; i <= MAX_WORKDAY_SEARCH; i++) {
+    const candidate = addDays(day, -i);
+    if (isWorkday(candidate)) return candidate;
+  }
+  return day;
+}
+
 /**
- * Whether today's run should email this supplier. A slot the cron missed is
- * caught up once on the next workday; never more than one email per day.
+ * The reminder days of a calendar, counted in business days (Reut, 2026-12-13:
+ * "זה במיספור של הימים"): the first business day on or after `startDate`, then
+ * 5, 4, 3 and 2 business days apart. `dailyFrom` is the first day of the daily phase.
+ */
+function calendarSlots(startDate: string, isWorkday: IsWorkday): { fixed: string[]; dailyFrom: string } {
+  const fixed: string[] = [];
+  let day = nextWorkdayOnOrAfter(startDate, isWorkday);
+  for (let n = 0; n < DAILY_FROM; n++) {
+    if (FIXED_SLOTS.includes(n)) fixed.push(day);
+    day = nextWorkdayOnOrAfter(addDays(day, 1), isWorkday);
+  }
+  return { fixed, dailyFrom: day };
+}
+
+/** The last reminder day on or before `today`, or null before the first one. */
+export function latestSlotOnOrBefore(startDate: string, today: string, isWorkday: IsWorkday): string | null {
+  const { fixed, dailyFrom } = calendarSlots(startDate, isWorkday);
+  if (today >= dailyFrom) return lastWorkdayOnOrBefore(today, isWorkday);
+  return fixed.filter((d) => d <= today).at(-1) ?? null;
+}
+
+function firstSlotAfter(startDate: string, day: string, isWorkday: IsWorkday): string {
+  const { fixed, dailyFrom } = calendarSlots(startDate, isWorkday);
+  const nextFixed = fixed.find((d) => d > day);
+  if (nextFixed) return nextFixed;
+  return dailyFrom > day ? dailyFrom : nextWorkdayOnOrAfter(addDays(day, 1), isWorkday);
+}
+
+/**
+ * Whether today's run should email this supplier. Reminders go out only on
+ * business days; a slot the cron missed is caught up once on the next one, and
+ * never more than one email per day.
  */
 export function reminderDecision({ startDate, today, lastSentOn, isWorkday }: ReminderInput): ReminderDecision {
-  const slot = latestSlotOnOrBefore(startDate, today);
-  if (slot === null) {
+  if (today < startDate) {
     return { send: false, reason: "not_due", nextDate: nextWorkdayOnOrAfter(startDate, isWorkday) };
   }
-  if (lastSentOn !== null && lastSentOn >= slot) {
-    return {
-      send: false,
-      reason: "already_sent",
-      nextDate: nextWorkdayOnOrAfter(firstSlotAfter(startDate, today), isWorkday),
-    };
+  const slot = latestSlotOnOrBefore(startDate, today, isWorkday);
+  if (slot !== null && lastSentOn !== null && lastSentOn >= slot) {
+    return { send: false, reason: "already_sent", nextDate: firstSlotAfter(startDate, today, isWorkday) };
   }
-  if (!isWorkday(today)) {
+  if (!isWorkday(today) || slot === null) {
     return { send: false, reason: "not_workday", nextDate: nextWorkdayOnOrAfter(addDays(today, 1), isWorkday) };
   }
   return { send: true, reason: "send", nextDate: today };
