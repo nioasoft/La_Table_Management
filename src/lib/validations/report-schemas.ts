@@ -53,29 +53,28 @@ export const paginationSchema = z.object({
  * Date range validation schema
  * Ensures startDate <= endDate when both are present
  */
+const dateRangeShape = {
+  startDate: z.coerce.date().optional(),
+  endDate: z.coerce.date().optional(),
+};
+const dateRangeCheck = {
+  fn: (data: { startDate?: Date; endDate?: Date }) =>
+    !(data.startDate && data.endDate) || data.startDate <= data.endDate,
+  params: {
+    message: "תאריך התחלה חייב להיות לפני או שווה לתאריך סיום",
+    path: ["endDate"],
+  },
+};
+
 export const dateRangeSchema = z
-  .object({
-    startDate: z.coerce.date().optional(),
-    endDate: z.coerce.date().optional(),
-  })
-  .refine(
-    (data) => {
-      if (data.startDate && data.endDate) {
-        return data.startDate <= data.endDate;
-      }
-      return true;
-    },
-    {
-      message: "תאריך התחלה חייב להיות לפני או שווה לתאריך סיום",
-      path: ["endDate"],
-    }
-  );
+  .object(dateRangeShape)
+  .refine(dateRangeCheck.fn, dateRangeCheck.params);
 
 /**
  * Amount filter validation schema
  * Ensures amounts are non-negative
  */
-export const amountFilterSchema = z.object({
+const amountFilterShape = {
   minAmount: z.coerce
     .number()
     .min(0, {
@@ -88,18 +87,21 @@ export const amountFilterSchema = z.object({
       message: "סכום מקסימלי חייב להיות אפס או גדול יותר",
     })
     .optional(),
-}).refine(
-  (data) => {
-    if (data.minAmount !== undefined && data.maxAmount !== undefined) {
-      return data.minAmount <= data.maxAmount;
-    }
-    return true;
-  },
-  {
+};
+const amountRangeCheck = {
+  fn: (data: { minAmount?: number; maxAmount?: number }) =>
+    data.minAmount === undefined ||
+    data.maxAmount === undefined ||
+    data.minAmount <= data.maxAmount,
+  params: {
     message: "סכום מינימלי חייב להיות קטן או שווה לסכום מקסימלי",
     path: ["maxAmount"],
-  }
-);
+  },
+};
+
+export const amountFilterSchema = z
+  .object(amountFilterShape)
+  .refine(amountRangeCheck.fn, amountRangeCheck.params);
 
 // ============================================================================
 // Report Filter Schemas
@@ -120,8 +122,9 @@ export const commissionFiltersSchema = z
       .optional(),
     periodKey: periodKeySchema.optional(),
   })
-  .merge(dateRangeSchema)
-  .merge(amountFilterSchema);
+  .extend({ ...dateRangeShape, ...amountFilterShape })
+  .refine(dateRangeCheck.fn, dateRangeCheck.params)
+  .refine(amountRangeCheck.fn, amountRangeCheck.params);
 
 /**
  * Deposits report filters schema
@@ -142,8 +145,9 @@ export const depositsFiltersSchema = z
       })
       .optional(),
   })
-  .merge(dateRangeSchema)
-  .merge(amountFilterSchema);
+  .extend({ ...dateRangeShape, ...amountFilterShape })
+  .refine(dateRangeCheck.fn, dateRangeCheck.params)
+  .refine(amountRangeCheck.fn, amountRangeCheck.params);
 
 /**
  * Unauthorized suppliers report filters schema
@@ -161,8 +165,9 @@ export const unauthorizedSuppliersFiltersSchema = z
       .optional(),
     periodKey: periodKeySchema.optional(),
   })
-  .merge(dateRangeSchema)
-  .merge(amountFilterSchema);
+  .extend({ ...dateRangeShape, ...amountFilterShape })
+  .refine(dateRangeCheck.fn, dateRangeCheck.params)
+  .refine(amountRangeCheck.fn, amountRangeCheck.params);
 
 /**
  * Variance report filters schema
@@ -186,7 +191,8 @@ export const varianceFiltersSchema = z
       .default("all")
       .optional(),
   })
-  .merge(dateRangeSchema);
+  .extend(dateRangeShape)
+  .refine(dateRangeCheck.fn, dateRangeCheck.params);
 
 /**
  * Variance report API filters schema
@@ -246,8 +252,9 @@ export const invoiceFiltersSchema = z
       })
       .optional(),
   })
-  .merge(dateRangeSchema)
-  .merge(amountFilterSchema);
+  .extend({ ...dateRangeShape, ...amountFilterShape })
+  .refine(dateRangeCheck.fn, dateRangeCheck.params)
+  .refine(amountRangeCheck.fn, amountRangeCheck.params);
 
 /**
  * Supplier files report filters schema
@@ -267,7 +274,8 @@ export const supplierFilesFiltersSchema = z
       })
       .optional(),
   })
-  .merge(dateRangeSchema);
+  .extend(dateRangeShape)
+  .refine(dateRangeCheck.fn, dateRangeCheck.params);
 
 // ============================================================================
 // Batch Operation Schemas
@@ -394,7 +402,8 @@ export const unifiedFilesFiltersSchema = z
       })
       .optional(),
   })
-  .merge(dateRangeSchema);
+  .extend(dateRangeShape)
+  .refine(dateRangeCheck.fn, dateRangeCheck.params);
 
 export type UnifiedFilesFilters = z.infer<typeof unifiedFilesFiltersSchema>;
 
