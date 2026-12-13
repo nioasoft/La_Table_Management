@@ -18,6 +18,7 @@ import { getActiveFranchisees } from "@/data-access/franchisees";
 import { sendDirectEmail, renderTemplateWithFallback } from "@/lib/email/service";
 import { AgreementExpiryEmail } from "@/emails/agreement-expiry";
 import { formatDateAsLocal } from "@/lib/date-utils";
+import { computeAgreementExpiryDates } from "@/lib/agreement-expiry-vars";
 import { startCronLog } from "@/lib/cron-logger";
 
 /**
@@ -57,6 +58,26 @@ function getAdvanceNoticeDays(reminderType: FranchiseeReminderType): number {
   }
 }
 
+// The important date a reminder was auto-created from, if any.
+async function getSourceImportantDate(
+  metadata: unknown
+): Promise<{ endDate: string; reminderDate: string } | null> {
+  const id =
+    metadata && typeof metadata === "object" && "importantDateId" in metadata
+      ? (metadata as { importantDateId?: unknown }).importantDateId
+      : undefined;
+  if (typeof id !== "string") return null;
+  const [row] = await database
+    .select({
+      endDate: franchiseeImportantDate.endDate,
+      reminderDate: franchiseeImportantDate.reminderDate,
+    })
+    .from(franchiseeImportantDate)
+    .where(eq(franchiseeImportantDate.id, id))
+    .limit(1);
+  return row ?? null;
+}
+
 // Send agreement expiry reminder email to Reut
 async function sendExpiryReminderEmail(
   reminder: FranchiseeReminderWithFranchisee,
@@ -65,11 +86,6 @@ async function sendExpiryReminderEmail(
   if (dryRun) return { success: true };
 
   const franchiseeName = reminder.franchisee?.name || "לא ידוע";
-  const reminderDate = new Date(reminder.reminderDate);
-  const today = new Date();
-  const daysRemaining = Math.ceil(
-    (reminderDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
-  );
 
   const reminderTypeLabels: Record<FranchiseeReminderType, string> = {
     lease_option: "אופציית שכירות",
@@ -77,14 +93,22 @@ async function sendExpiryReminderEmail(
     custom: "תזכורת",
   };
 
-  const advanceNoticeDays = getAdvanceNoticeDays(reminder.reminderType);
+  // Reminders built from important dates store the NOTICE date in reminderDate;
+  // the email must name the real end date (see agreement-expiry-vars.ts).
+  const importantDate = await getSourceImportantDate(reminder.metadata);
+  const { expiryDate, advanceNoticeDays, daysRemaining } = computeAgreementExpiryDates({
+    reminderDate: reminder.reminderDate,
+    importantDate,
+    fallbackNoticeDays: getAdvanceNoticeDays(reminder.reminderType),
+    today: formatDateAsLocal(new Date()),
+  });
 
   const expiryVars = {
     franchisee_name: franchiseeName,
-    expiry_date: reminderDate.toLocaleDateString("he-IL"),
+    expiry_date: expiryDate,
     advance_notice_days: String(advanceNoticeDays),
     reminder_type: reminderTypeLabels[reminder.reminderType],
-    days_remaining: String(Math.max(0, daysRemaining)),
+    days_remaining: String(daysRemaining),
   };
 
   const { html, text } = await renderTemplateWithFallback(
