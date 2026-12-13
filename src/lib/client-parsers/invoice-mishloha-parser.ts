@@ -42,10 +42,20 @@ async function loadTesseract() {
   return import(/* webpackIgnore: true */ TESSERACT_MODULE);
 }
 
+/**
+ * The slice of sharp we use. Typed locally because the package-lock is not
+ * committed, so Vercel installs the newest sharp, and `typeof import("sharp")`
+ * stopped being callable in sharp 0.35 (namespace with a default export).
+ */
+type SharpFn = (
+  input: Buffer,
+  options: { raw: { width: number; height: number; channels: 3 | 4 } },
+) => { png(): { toBuffer(): Promise<Buffer> } };
+
 async function loadSharp() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mod: any = await import(/* webpackIgnore: true */ SHARP_MODULE);
-  return (mod.default ?? mod) as typeof import("sharp");
+  return (mod.default ?? mod) as SharpFn;
 }
 
 /**
