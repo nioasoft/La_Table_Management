@@ -76,8 +76,8 @@ describe("firstReminderDate", () => {
   });
 });
 
-describe("isReminderSlot", () => {
-  it("fires on the due date, then after 5, 4, 3 and 2 days, then daily", () => {
+describe("isReminderSlot (n = business days since the first reminder)", () => {
+  it("fires on the due date, then after 5, 4, 3 and 2 business days, then daily", () => {
     const slots = Array.from({ length: 20 }, (_, n) => n).filter(isReminderSlot);
     expect(slots).toEqual([0, 5, 9, 12, 14, 15, 16, 17, 18, 19]);
   });
@@ -88,13 +88,22 @@ describe("isReminderSlot", () => {
 
 describe("latestSlotOnOrBefore", () => {
   it("is null before the due date", () => {
-    expect(latestSlotOnOrBefore("2026-11-30", "2026-11-29")).toBeNull();
+    expect(latestSlotOnOrBefore("2026-11-30", "2026-11-29", everyDay)).toBeNull();
   });
   it("finds the last slot reached", () => {
-    expect(latestSlotOnOrBefore("2026-11-30", "2026-11-30")).toBe("2026-11-30");
-    expect(latestSlotOnOrBefore("2026-11-30", "2026-12-04")).toBe("2026-11-30");
-    expect(latestSlotOnOrBefore("2026-11-30", "2026-12-05")).toBe("2026-12-05");
-    expect(latestSlotOnOrBefore("2026-11-30", "2026-12-20")).toBe("2026-12-20");
+    expect(latestSlotOnOrBefore("2026-11-30", "2026-11-30", everyDay)).toBe("2026-11-30");
+    expect(latestSlotOnOrBefore("2026-11-30", "2026-12-04", everyDay)).toBe("2026-11-30");
+    expect(latestSlotOnOrBefore("2026-11-30", "2026-12-05", everyDay)).toBe("2026-12-05");
+    expect(latestSlotOnOrBefore("2026-11-30", "2026-12-20", everyDay)).toBe("2026-12-20");
+  });
+  it("counts business days, skipping Friday and Saturday", () => {
+    // Due Mon 30/11: the 5th business day after it is Mon 07/12, not Sat 05/12.
+    expect(latestSlotOnOrBefore("2026-11-30", "2026-12-06", noWeekend)).toBe("2026-11-30");
+    expect(latestSlotOnOrBefore("2026-11-30", "2026-12-07", noWeekend)).toBe("2026-12-07");
+  });
+  it("in the daily phase, is the last business day reached", () => {
+    // Due 31/10, long past: on Saturday 12/12 the last slot is Thursday 12/10.
+    expect(latestSlotOnOrBefore("2026-10-31", "2026-12-12", noWeekend)).toBe("2026-12-10");
   });
 });
 
@@ -135,10 +144,55 @@ describe("reminderDecision", () => {
     expect(sun.send).toBe(true);
   });
 
-  it("moves a next date that lands on a weekend to the following workday", () => {
-    // Due Sun 11/29 → next slot +5 = Fri 12/04 → shown as Sun 12/06.
+  it("names the next slot five business days on, past the weekend", () => {
+    // Due Sun 11/29 → business days Mon, Tue, Wed, Thu, then Sun 12/06 is the 5th.
     const d = reminderDecision({ startDate: "2026-11-29", today: "2026-11-30", lastSentOn: "2026-11-29", isWorkday: noWeekend });
     expect(d.nextDate).toBe("2026-12-06");
+  });
+});
+
+describe("business-day calendar (Reut 13/12: the 5-4-3-2 gaps count business days)", () => {
+  function sendsBetween(start: string, from: string, to: string, isWorkday: (iso: string) => boolean) {
+    const sends: string[] = [];
+    for (let day = from; day <= to; day = addDays(day, 1)) {
+      const d = reminderDecision({ startDate: start, today: day, lastSentOn: sends.at(-1) ?? null, isWorkday });
+      if (d.send) sends.push(day);
+    }
+    return sends;
+  }
+
+  it("spaces the reminders 5, 4, 3 and 2 business days apart, then every business day", () => {
+    // Due Mon 30/11. Fridays and Saturdays are neither sent on nor counted.
+    expect(sendsBetween("2026-11-30", "2026-11-25", "2026-12-27", noWeekend)).toEqual([
+      "2026-11-30", // due date
+      "2026-12-07", // +5 business days (Tue, Wed, Thu, Sun, Mon)
+      "2026-12-13", // +4
+      "2026-12-16", // +3
+      "2026-12-20", // +2, daily from here
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+      "2026-12-24",
+      "2026-12-27",
+    ]);
+  });
+
+  it("starts on the first business day when the due date is a Friday", () => {
+    // Due Fri 04/12 → first reminder Sun 06/12, the next one 5 business days later, Sun 13/12.
+    expect(sendsBetween("2026-12-04", "2026-12-01", "2026-12-13", noWeekend)).toEqual(["2026-12-06", "2026-12-13"]);
+  });
+
+  it("does not count a holiday that falls on a weekday", () => {
+    // Mon 07/12 marked as a holiday: the 5th business day after Mon 30/11 moves to Tue 08/12.
+    const withHoliday = (iso: string) => iso !== "2026-12-07" && noWeekend(iso);
+    expect(sendsBetween("2026-11-30", "2026-11-30", "2026-12-08", withHoliday)).toEqual(["2026-11-30", "2026-12-08"]);
+  });
+
+  it("sends one email on Sunday after a weekend in the daily phase, never two", () => {
+    const fri = reminderDecision({ startDate: "2026-10-31", today: "2026-12-11", lastSentOn: "2026-12-10", isWorkday: noWeekend });
+    expect(fri).toMatchObject({ send: false, reason: "already_sent", nextDate: "2026-12-13" });
+    const sun = reminderDecision({ startDate: "2026-10-31", today: "2026-12-13", lastSentOn: "2026-12-10", isWorkday: noWeekend });
+    expect(sun.send).toBe(true);
   });
 });
 
