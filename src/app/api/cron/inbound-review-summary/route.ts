@@ -23,6 +23,7 @@ import {
   inboundReviewQueue,
   type InboundReviewQueue,
 } from "@/db/schema";
+import { rejectUnlessCron } from "@/lib/cron-auth";
 import { startCronLog } from "@/lib/cron-logger";
 import { sendDirectEmail } from "@/lib/email/service";
 
@@ -333,6 +334,9 @@ function getDashboardUrl(): string {
 }
 
 export async function GET(request: NextRequest) {
+  const rejection = rejectUnlessCron(request);
+  if (rejection) return rejection;
+
   const url = new URL(request.url);
   const isManual = url.searchParams.get("source") === "manual";
   const skipEmail = url.searchParams.get("skip_email") === "true";
@@ -429,9 +433,10 @@ export async function GET(request: NextRequest) {
     });
   } catch (err: unknown) {
     errorMessage = err instanceof Error ? err.message : String(err);
+    console.error("[inbound-review-summary] cron run failed:", err);
     await log.complete({ totalFailed: 1 }, errorMessage);
     return NextResponse.json(
-      { ok: false, error: errorMessage },
+      { ok: false, error: "Internal server error" },
       { status: 500 },
     );
   }

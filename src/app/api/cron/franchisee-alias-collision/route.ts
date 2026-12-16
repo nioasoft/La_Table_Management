@@ -24,6 +24,7 @@ import { eq } from "drizzle-orm";
 import { database } from "@/db";
 import { franchisee, type Franchisee } from "@/db/schema";
 import { normalizeName } from "@/lib/franchisee-matcher";
+import { rejectUnlessCron } from "@/lib/cron-auth";
 import { startCronLog } from "@/lib/cron-logger";
 import { sendDirectEmail } from "@/lib/email/service";
 
@@ -144,6 +145,9 @@ function getRecipients(): string[] {
 }
 
 export async function GET(request: NextRequest) {
+  const rejection = rejectUnlessCron(request);
+  if (rejection) return rejection;
+
   const url = new URL(request.url);
   const isManual = url.searchParams.get("source") === "manual";
   const skipEmail = url.searchParams.get("skip_email") === "true";
@@ -208,9 +212,10 @@ export async function GET(request: NextRequest) {
     });
   } catch (err: unknown) {
     const errorMessage = err instanceof Error ? err.message : String(err);
+    console.error("[franchisee-alias-collision] cron run failed:", err);
     await log.complete({ totalFailed: 1 }, errorMessage);
     return NextResponse.json(
-      { ok: false, error: errorMessage },
+      { ok: false, error: "Internal server error" },
       { status: 500 },
     );
   }
