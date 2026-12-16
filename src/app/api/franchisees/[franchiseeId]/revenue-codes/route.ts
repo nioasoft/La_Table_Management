@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   requireAdminOrSuperUser,
-  requireAuth,
   isAuthError,
 } from "@/lib/api-middleware";
 import {
@@ -24,7 +23,7 @@ interface RouteContext {
  */
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
-    const authResult = await requireAuth(request);
+    const authResult = await requireAdminOrSuperUser(request);
     if (isAuthError(authResult)) return authResult;
 
     const { franchiseeId } = await context.params;

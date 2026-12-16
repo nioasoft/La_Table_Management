@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   requireAdminOrSuperUser,
-  requireRole,
   isAuthError,
 } from "@/lib/api-middleware";
 import {
@@ -39,7 +38,7 @@ const VALID_STATUSES: SettlementStatus[] = [
  */
 export async function GET(request: NextRequest) {
   try {
-    const authResult = await requireRole(request, ["super_user", "admin", "franchisee_owner"]);
+    const authResult = await requireAdminOrSuperUser(request);
     if (isAuthError(authResult)) return authResult;
 
     const searchParams = request.nextUrl.searchParams;

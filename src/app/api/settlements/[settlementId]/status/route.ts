@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   requireAdminOrSuperUser,
-  requireRole,
-  requireAnyAuthenticatedUser,
   isAuthError,
 } from "@/lib/api-middleware";
 import {
@@ -35,7 +33,7 @@ export async function GET(
   { params }: { params: Promise<{ settlementId: string }> }
 ) {
   try {
-    const authResult = await requireAnyAuthenticatedUser(request);
+    const authResult = await requireAdminOrSuperUser(request);
     if (isAuthError(authResult)) return authResult;
 
     const { settlementId } = await params;
@@ -78,8 +76,7 @@ export async function POST(
   { params }: { params: Promise<{ settlementId: string }> }
 ) {
   try {
-    // First, get basic auth to check the user
-    const authResult = await requireAnyAuthenticatedUser(request);
+    const authResult = await requireAdminOrSuperUser(request);
     if (isAuthError(authResult)) return authResult;
     const { user } = authResult;
 
@@ -106,11 +103,6 @@ export async function POST(
 
     // Handle action shortcuts
     if (action) {
-      // Most actions require admin or super_user
-      if (user.role !== "super_user" && user.role !== "admin") {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-
       switch (action) {
         case "start_processing":
           result = await startProcessing(settlementId, auditContext);
@@ -160,12 +152,7 @@ export async function POST(
           );
       }
     } else if (status) {
-      // Direct status transition
-      if (user.role !== "super_user" && user.role !== "admin") {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-
-      // Validate status
+      // Direct status transition: validate the requested status
       if (!VALID_STATUSES.includes(status)) {
         return NextResponse.json(
           { error: `Invalid status. Must be one of: ${VALID_STATUSES.join(", ")}` },

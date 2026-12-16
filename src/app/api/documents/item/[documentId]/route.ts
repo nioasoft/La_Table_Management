@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  requireAuth,
   requireAdminOrSuperUser,
   requireSuperUser,
   isAuthError,
@@ -22,7 +21,7 @@ export async function GET(
   { params }: { params: Promise<{ documentId: string }> }
 ) {
   try {
-    const authResult = await requireAuth(request);
+    const authResult = await requireAdminOrSuperUser(request);
     if (isAuthError(authResult)) return authResult;
 
     const { documentId } = await params;

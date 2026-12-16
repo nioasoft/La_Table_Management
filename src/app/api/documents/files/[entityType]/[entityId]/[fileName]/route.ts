@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  requireAuth,
+  requireAdminOrSuperUser,
   isAuthError,
 } from "@/lib/api-middleware";
 import { readLocalFile } from "@/lib/storage";
@@ -14,7 +14,7 @@ export async function GET(
   { params }: { params: Promise<{ entityType: string; entityId: string; fileName: string }> }
 ) {
   try {
-    const authResult = await requireAuth(request);
+    const authResult = await requireAdminOrSuperUser(request);
     if (isAuthError(authResult)) return authResult;
 
     const { entityType, entityId, fileName } = await params;

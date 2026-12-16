@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   requireAdminOrSuperUser,
-  requireAnyAuthenticatedUser,
   isAuthError,
 } from "@/lib/api-middleware";
 import { getSettlementPeriodById } from "@/data-access/settlements";
@@ -66,7 +65,7 @@ export async function GET(
   { params }: { params: Promise<{ settlementId: string }> }
 ) {
   try {
-    const authResult = await requireAnyAuthenticatedUser(request);
+    const authResult = await requireAdminOrSuperUser(request);
     if (isAuthError(authResult)) return authResult;
 
     const { settlementId } = await params;
