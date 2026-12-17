@@ -13,12 +13,12 @@ export const debtSupplierPatchSchema = z
 export type DebtCompanyPatch = z.infer<typeof debtCompanyPatchSchema>;
 export type DebtSupplierPatch = z.infer<typeof debtSupplierPatchSchema>;
 
-/** Supplier card "מייל לתשלום". Empty or null clears it: reminders then go to the contact email. */
+/** Supplier card "מייל הנהלת חשבונות". Empty or null clears it: reminders then go to the contact email. */
 export const paymentEmailSchema = z
   .string()
   .trim()
   .max(254)
-  .refine((v) => v === "" || z.email().safeParse(v).success, "מייל לתשלום אינו תקין")
+  .refine((v) => v === "" || z.email().safeParse(v).success, "מייל הנהלת חשבונות אינו תקין")
   .nullable();
 
 /**
