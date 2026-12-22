@@ -90,7 +90,7 @@ function ReportScreen({ data }: { data: PnlCompaniesDto }) {
         empty={<EmptyBlock title={pnlCopy.empty(monthLabel(month))} hint={data.canEdit ? pnlCopy.emptyHint : pnlCopy.emptyHintViewer} />}
       >
         {/* A new company, month or view starts folded as configured, with no movements open. */}
-        {report.data && <ReportTable key={`${company.id} ${month} ${JSON.stringify(view)}`} companyId={company.id} report={report.data} />}
+        {report.data && <ReportTable key={`${company.id} ${month} ${JSON.stringify(view)}`} companyId={company.id} report={report.data} canEdit={data.canEdit} />}
       </QueryBoundary>
     </div>
   );

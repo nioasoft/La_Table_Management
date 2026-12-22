@@ -8,6 +8,8 @@ import { EXPORT_VIEW } from "@/lib/pnl/months";
 const report = buildReport({
   month: "2026-02",
   view: EXPORT_VIEW,
+  flagUntil: "2026-12",
+  settings: [],
   sections: [
     { id: "revenue", name: "הכנסות", kind: "revenue", position: 1, defaultOpen: true },
     { id: "food", name: "עלות מזון", kind: "cost", position: 2, defaultOpen: false },
@@ -65,15 +67,32 @@ describe("reportWorkbook", () => {
 
   it("leaves the percent empty in a month with no revenue", () => {
     const empty = buildReport({
-      month: "2026-01", view: EXPORT_VIEW, sections: [], sortCodeSections: new Map(), accounts: [],
+      month: "2026-01", view: EXPORT_VIEW,
+  flagUntil: "2026-12",
+  settings: [], sections: [], sortCodeSections: new Map(), accounts: [],
       amounts: [{ accountKey: "x", month: "2026-01", amount: -10 }],
     });
     expect(sheetOf(reportWorkbook(empty, "א")).rows[3].slice(1, 3)).toEqual([10, null]);
   });
 
+  it("tells which months hold a manual amount, and keeps her note out of the file", () => {
+    const manual = buildReport({
+      month: "2026-01", view: EXPORT_VIEW, flagUntil: "2026-12", sections: [], sortCodeSections: new Map(), accounts: [],
+      amounts: [{ accountKey: "x", month: "2026-01", amount: -10 }],
+      settings: [{ accountKey: "x", month: "2026-01", manualAmount: -20, checked: false, note: "לברר", ledgerAmount: -10 }],
+    });
+    const out = sheetOf(reportWorkbook(manual, "א")).rows;
+    expect(out[2].at(-1)).toBe("הערות");
+    expect(out[4][1]).toBe(20);
+    expect(out[4].at(-1)).toBe("ינואר 2026: סכום ידני");
+    expect(JSON.stringify(out)).not.toContain("לברר");
+  });
+
   it("never lets an account name run as a formula", () => {
     const tricky = buildReport({
-      month: "2026-01", view: EXPORT_VIEW, sections: [], sortCodeSections: new Map(),
+      month: "2026-01", view: EXPORT_VIEW,
+  flagUntil: "2026-12",
+  settings: [], sections: [], sortCodeSections: new Map(),
       accounts: [{ accountKey: "x", name: "=1+1", displayName: null, sortCode: null, sectionId: null }],
       amounts: [{ accountKey: "x", month: "2026-01", amount: -10 }],
     });

@@ -4,7 +4,7 @@ import type { PnlCompanyStatus, PnlMovementRow, PnlSettings } from "@/data-acces
 import type { PnlReport } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
 import type { ReportView } from "@/lib/pnl/months";
-import type { PnlSettingsPatch } from "@/schemas/pnl";
+import type { PnlCellSetting, PnlSettingsPatch } from "@/schemas/pnl";
 
 /** Dates arrive from JSON as ISO strings. */
 export type PnlCompanyDto = Omit<PnlCompanyStatus, "refreshedAt"> & { refreshedAt: string | null };
@@ -54,7 +54,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 const companyUrl = (companyId: string, path: string) => `/api/pnl/companies/${encodeURIComponent(companyId)}/${path}`;
 
-const sendJson = <T>(method: "POST" | "PATCH", url: string, payload: unknown) =>
+const sendJson = <T>(method: "POST" | "PATCH" | "PUT", url: string, payload: unknown) =>
   request<T>(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
 
 export const exportUrl = (companyId: string, month: string) => companyUrl(companyId, `export?month=${month}`);
@@ -105,6 +105,15 @@ export function useRefreshCompany() {
         queryClient.invalidateQueries({ queryKey: pnlKeys.companies() }),
         queryClient.invalidateQueries({ queryKey: pnlKeys.company(companyId) }),
       ]),
+  });
+}
+
+/** Saves a manual amount, "checked" or a note on one amount, and reloads the report around it. */
+export function useSavePnlCell(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<unknown, Error, PnlCellSetting>({
+    mutationFn: (cell) => sendJson("PUT", companyUrl(companyId, "cells"), cell),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: pnlKeys.company(companyId) }),
   });
 }
 

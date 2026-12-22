@@ -54,8 +54,26 @@ export const pnlAccountSettingSchema = z
   })
   .strict();
 
+/** Reut's layer on one amount. All three empty = back to Hashavshevet. */
+export const pnlCellSchema = z
+  .object({
+    accountKey,
+    month: pnlMonthSchema,
+    /** In Hashavshevet's sign: an expense is negative. */
+    manualAmount: z.number(pnlCopy.badAmount).min(-1e9, pnlCopy.badAmount).max(1e9, pnlCopy.badAmount).nullable(),
+    checked: z.boolean(),
+    note: z
+      .string()
+      .trim()
+      .max(300, "ההערה ארוכה מדי, עד 300 תווים")
+      .transform((v) => v || null)
+      .nullable(),
+  })
+  .strict();
+
 export const pnlSettingsPatchSchema = z.union([pnlSortCodeSectionSchema, pnlAccountSettingSchema]);
 
 export type PnlSortCodeSection = z.infer<typeof pnlSortCodeSectionSchema>;
 export type PnlAccountSetting = z.infer<typeof pnlAccountSettingSchema>;
+export type PnlCellSetting = z.infer<typeof pnlCellSchema>;
 export type PnlSettingsPatch = z.input<typeof pnlSettingsPatchSchema>;
