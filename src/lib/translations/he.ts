@@ -575,8 +575,8 @@ export const he = {
           taxIdPlaceholder: "מספר עוסק מורשה",
           paymentTerms: "תנאי תשלום",
           paymentTermsPlaceholder: "לדוגמה: שוטף + 30",
-          paymentEmail: "מייל לתשלום",
-          paymentEmailHint: "לכאן נשלחות תזכורות התשלום על עמלות פתוחות. ריק = מייל איש הקשר.",
+          paymentEmail: "מייל הנהלת חשבונות",
+          paymentEmailHint: "לכאן נשלחות תזכורות התשלום על עמלות פתוחות. ריק = מייל איש הקשר הראשי.",
           paymentDayOfMonth: "יום תשלום קבוע בחודש",
           paymentDayOfMonthPlaceholder: "ריק = שוטף+30",
           paymentDayOfMonthHint:

@@ -1080,7 +1080,7 @@ export default function AdminSuppliersPage() {
                 <CollapsibleTrigger className="flex items-center gap-2 w-full p-2 rounded-md border bg-muted/50 hover:bg-muted transition-colors">
                   <Users className="h-4 w-4" />
                   <span className="text-sm font-medium">אנשי קשר</span>
-                  {(formData.contactName || formData.contactEmail || formData.secondaryContactName || formData.secondaryContactEmail) && (
+                  {(formData.contactName || formData.contactEmail || formData.secondaryContactName || formData.secondaryContactEmail || formData.paymentEmail) && (
                     <Check className="h-4 w-4 text-green-500" />
                   )}
                   <ChevronDown className="h-4 w-4 ms-auto transition-transform data-[state=open]:rotate-180" />
@@ -1186,6 +1186,23 @@ export default function AdminSuppliersPage() {
                       הוסף איש קשר משני
                     </Button>
                   )}
+
+                  {/* Accounting email: debt reminders go here */}
+                  <div className="space-y-2 p-2 rounded-md bg-muted/30">
+                    <Label htmlFor="paymentEmail">{he.admin.suppliers.form.fields.paymentEmail}</Label>
+                    <Input
+                      id="paymentEmail"
+                      type="email"
+                      dir="ltr"
+                      value={formData.paymentEmail}
+                      onChange={(e) => setFormData({ ...formData, paymentEmail: e.target.value })}
+                      placeholder={formData.contactEmail || "name@example.com"}
+                      disabled={isSubmitting}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      {he.admin.suppliers.form.fields.paymentEmailHint}
+                    </p>
+                  </div>
                 </CollapsibleContent>
               </Collapsible>
 
@@ -1222,21 +1239,6 @@ export default function AdminSuppliersPage() {
                       />
                       <p className="text-xs text-muted-foreground">
                         קוד הספק במערכת חשבשבת לייבוא עמלות
-                      </p>
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="paymentEmail">{he.admin.suppliers.form.fields.paymentEmail}</Label>
-                      <Input
-                        id="paymentEmail"
-                        type="email"
-                        dir="ltr"
-                        value={formData.paymentEmail}
-                        onChange={(e) => setFormData({ ...formData, paymentEmail: e.target.value })}
-                        placeholder={formData.contactEmail || "name@example.com"}
-                        disabled={isSubmitting}
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {he.admin.suppliers.form.fields.paymentEmailHint}
                       </p>
                     </div>
                     <div className="space-y-2">
