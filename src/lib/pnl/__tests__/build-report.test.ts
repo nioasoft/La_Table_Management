@@ -223,6 +223,12 @@ describe("what Reut should look at", () => {
     expect(rentCell({ amounts: every("ניהול", -5000, [3, 4, 5, 6, 7, 8, 9, 10]) }).cell?.mark).toBe("missing");
   });
 
+  it("stops marking an account that ended months ago, also when a small correction came since", () => {
+    const ended = every("ניהול", -5000, [4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(rentCell({ amounts: ended }).cell?.mark ?? null).toBeNull();
+    expect(rentCell({ amounts: [...ended, ...every("ניהול", 10, [3])] }).cell?.mark ?? null).toBeNull();
+  });
+
   it("leaves an account that comes every second month alone", () => {
     expect(rentCell({ amounts: every("ניהול", -5000, [1, 3, 5, 7, 9, 11]) }).cell?.mark).toBeNull();
   });
