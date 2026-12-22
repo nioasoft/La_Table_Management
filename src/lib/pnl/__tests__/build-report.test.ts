@@ -100,6 +100,19 @@ describe("buildReport", () => {
     ]);
   });
 
+  it("leaves an excluded account out of the sections, the totals and the percentages", () => {
+    const base = input();
+    const extra = { accountKey: "שכד משרד", name: "שכד משרד", displayName: null, sortCode: null, sectionId: "excluded" };
+    const excluded = { id: "excluded", name: "לא בדוח", kind: "excluded" as const, position: 1000, defaultOpen: false };
+    const report = buildReport({
+      ...base,
+      sections: [...base.sections, excluded],
+      accounts: [...base.accounts, extra],
+      amounts: [...base.amounts, { accountKey: "שכד משרד", month: "2026-11", amount: 3000 }],
+    });
+    expect(report).toEqual(buildReport(base));
+  });
+
   describe("a section's target", () => {
     const withTarget = (target: number | null, over: Partial<ReportInput> = {}) => {
       const report = buildReport(input({ sections: sections.map((s) => (s.id === "food" ? { ...s, target } : s)), ...over }));
