@@ -53,7 +53,7 @@ export const pnlCopy = {
   inHashavshevet: (name: string) => `בחשבשבת: ${name}`,
   unassignedHint: "חשבונות בלי סעיף. הם נספרים ברווח, וצריך לשייך אותם בהגדרות.",
   movementsTitle: (account: string, month: string) => `${account}, ${month}`,
-  movementsHint: "לחיצה על כל סכום פותחת את הכרטסת שמאחוריו.",
+  movementsHint: "לחיצה על כל סכום פותחת את הכרטסת שמאחוריו. לחיצה על שם החשבון סוגרת אותה.",
   closeMovements: "סגור כרטסת",
   movementsLoading: "טוען תנועות…",
   movementsFailed: "לא הצלחנו לטעון את התנועות",

@@ -1,5 +1,7 @@
 "use client";
 
+import { X } from "lucide-react";
+
 import { ErrorNotice } from "@/components/hashavshevet/preview-notices";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,6 +29,15 @@ interface MovementsPanelProps {
   onClose: () => void;
 }
 
+function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <Button variant="outline" size="sm" onClick={onClose}>
+      <X aria-hidden="true" />
+      {pnlCopy.closeMovements}
+    </Button>
+  );
+}
+
 /** The ledger movements behind one cell. They add up to the number in it. */
 export function MovementsPanel({ companyId, row, column, onClose }: MovementsPanelProps) {
   const { target, name, sign, accountNames } = row;
@@ -43,7 +54,14 @@ export function MovementsPanel({ companyId, row, column, onClose }: MovementsPan
     );
   }
   if (isError) return <ErrorNotice message={pnlCopy.movementsFailed} onRefresh={() => refetch()} actionLabel={pnlCopy.retry} />;
-  if (data.length === 0) return <p className="text-sm text-muted-foreground">{pnlCopy.movementsEmpty}</p>;
+  if (data.length === 0) {
+    return (
+      <div className="flex items-center gap-4">
+        <p className="text-sm text-muted-foreground">{pnlCopy.movementsEmpty}</p>
+        <CloseButton onClose={onClose} />
+      </div>
+    );
+  }
 
   const columns = pnlCopy.movementColumns;
   const total = data.reduce((cents, m) => cents + Math.round(m.amount * 100), 0) / 100;
@@ -53,9 +71,7 @@ export function MovementsPanel({ companyId, row, column, onClose }: MovementsPan
         <caption className="border-b px-3 py-2 text-start font-medium">
           <span className="flex items-center justify-between gap-4">
             {title}
-            <Button variant="ghost" size="sm" onClick={onClose}>
-              {pnlCopy.closeMovements}
-            </Button>
+            <CloseButton onClose={onClose} />
           </span>
         </caption>
         <thead>
