@@ -125,11 +125,20 @@ function MovementsRowOf({
 function AccountRows({ account, sign, ...shared }: SharedProps & { account: ReportAccount; sign: 1 | -1 }) {
   const rowId = `account:${account.accountKey}`;
   const { report, open, onOpen } = shared;
+  const isOpen = open?.rowId === rowId;
   return (
     <>
       <tr className="hover:bg-muted/40">
         <th scope="row" className={cn(LINE, STICKY, "bg-background py-1.5 pe-2 ps-9 text-start font-normal")}>
-          <bdi>{account.name}</bdi>
+          {/* Closes whichever month is open; opens the report's own month. */}
+          <button
+            type="button"
+            aria-expanded={isOpen}
+            onClick={() => onOpen(isOpen ? null : { rowId, columnKey: report.month })}
+            className="cursor-pointer rounded text-start hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <bdi>{account.name}</bdi>
+          </button>
           {account.originalName && (
             <span className="block text-xs text-muted-foreground">{pnlCopy.inHashavshevet(account.originalName)}</span>
           )}
