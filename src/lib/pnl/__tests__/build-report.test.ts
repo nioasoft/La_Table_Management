@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildReport, type ReportInput } from "@/lib/pnl/build-report";
-import { addMonths, lastFullMonth, monthLabel, reportColumns } from "@/lib/pnl/months";
+import { addMonths, DEFAULT_VIEW, EXPORT_VIEW, lastFullMonth, monthLabel, reportColumns } from "@/lib/pnl/months";
 
 describe("months", () => {
   it("steps across the year boundary", () => {
@@ -20,7 +20,7 @@ describe("months", () => {
   });
 
   it("shows four months, the same month last year and the year so far", () => {
-    expect(reportColumns("2026-02", "recent")).toEqual([
+    expect(reportColumns("2026-02", DEFAULT_VIEW)).toEqual([
       { key: "2025-11", kind: "month", months: ["2025-11"] },
       { key: "2025-12", kind: "month", months: ["2025-12"] },
       { key: "2026-01", kind: "month", months: ["2026-01"] },
@@ -31,7 +31,16 @@ describe("months", () => {
   });
 
   it("shows January up to the report month in the full-year view", () => {
-    expect(reportColumns("2026-03", "year").map((c) => c.key)).toEqual(["2026-01", "2026-02", "2026-03", "ytd"]);
+    expect(reportColumns("2026-03", EXPORT_VIEW).map((c) => c.key)).toEqual(["2026-01", "2026-02", "2026-03", "ytd"]);
+  });
+
+  it("shows only the report month when nothing else is asked for", () => {
+    expect(reportColumns("2026-11", { span: "1", lastYear: false, ytd: false }).map((c) => c.key)).toEqual(["2026-11"]);
+  });
+
+  it("adds last year and the year so far each on its own", () => {
+    expect(reportColumns("2026-11", { span: "2", lastYear: true, ytd: false }).map((c) => c.key)).toEqual(["2026-10", "2026-11", "prev-year"]);
+    expect(reportColumns("2026-11", { span: "1", lastYear: false, ytd: true }).map((c) => c.key)).toEqual(["2026-11", "ytd"]);
   });
 });
 
@@ -44,7 +53,7 @@ const sections: ReportInput["sections"] = [
 
 const input = (over: Partial<ReportInput> = {}): ReportInput => ({
   month: "2026-11",
-  view: "recent",
+  view: DEFAULT_VIEW,
   sections,
   sortCodeSections: new Map([[700, "revenue"], [710, "food"], [711, "food"], [730, "rent"], [900, "finance"]]),
   accounts: [

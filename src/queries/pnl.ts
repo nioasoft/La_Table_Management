@@ -21,10 +21,19 @@ export const pnlKeys = {
   companies: () => [...pnlKeys.all, "companies"] as const,
   company: (companyId: string) => [...pnlKeys.all, "company", companyId] as const,
   report: (companyId: string, month: string, view: ReportView) => [...pnlKeys.company(companyId), "report", month, view] as const,
-  movements: (companyId: string, accountKey: string, month: string) =>
-    [...pnlKeys.company(companyId), "movements", accountKey, month] as const,
+  movements: (companyId: string, target: MovementsTarget) => [...pnlKeys.company(companyId), "movements", target] as const,
   settings: (companyId: string) => [...pnlKeys.company(companyId), "settings"] as const,
 };
+
+/** What a clicked amount adds up: one account or a whole section, over the column's months. */
+export type MovementsTarget = ({ accountKey: string } | { sectionId: string }) & { from: string; to: string };
+
+/** The view as it travels in a query string, for the API and for the page's own URL. */
+export const viewParams = ({ span, lastYear, ytd }: ReportView): Record<string, string> => ({
+  span,
+  lastYear: lastYear ? "1" : "0",
+  ytd: ytd ? "1" : "0",
+});
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
@@ -67,16 +76,15 @@ export function usePnlCompanies() {
 export function usePnlReport(companyId: string | null, month: string | null, view: ReportView) {
   return useQuery({
     queryKey: pnlKeys.report(companyId ?? "", month ?? "", view),
-    queryFn: () => request<PnlReport>(companyUrl(companyId ?? "", `report?month=${month}&view=${view}`)),
+    queryFn: () => request<PnlReport>(companyUrl(companyId ?? "", `report?${new URLSearchParams({ month: month ?? "", ...viewParams(view) }).toString()}`)),
     enabled: companyId !== null && month !== null,
   });
 }
 
-export function usePnlMovements(companyId: string, accountKey: string, month: string) {
+export function usePnlMovements(companyId: string, target: MovementsTarget) {
   return useQuery({
-    queryKey: pnlKeys.movements(companyId, accountKey, month),
-    queryFn: () =>
-      request<PnlMovementRow[]>(companyUrl(companyId, `movements?${new URLSearchParams({ accountKey, month }).toString()}`)),
+    queryKey: pnlKeys.movements(companyId, target),
+    queryFn: () => request<PnlMovementRow[]>(companyUrl(companyId, `movements?${new URLSearchParams(target).toString()}`)),
   });
 }
 

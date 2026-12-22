@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 
 import { database } from "@/db";
 import {
@@ -11,7 +11,7 @@ import {
   pnlSection,
   pnlSortCodeMap,
 } from "@/db/schema";
-import type { ReportInput, SectionInfo } from "@/lib/pnl/build-report";
+import { sectionResolver, type ReportInput, type SectionInfo } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
 import type { PnlCompany, PnlRefreshStore, RefreshSummary } from "@/lib/pnl/refresh";
 import type { PnlAccountSetting, PnlSortCodeSection } from "@/schemas/pnl";
@@ -225,6 +225,7 @@ export async function loadReportSource(companyId: string, months: string[]): Pro
 
 export interface PnlMovementRow {
   id: number;
+  accountKey: string;
   valueDate: string;
   docDate: string;
   reference1: string | null;
@@ -233,10 +234,23 @@ export interface PnlMovementRow {
   amount: number;
 }
 
-export async function loadMovements(companyId: string, accountKey: string, month: string): Promise<PnlMovementRow[]> {
+/** The accounts the report shows under a section. */
+export async function sectionAccountKeys(companyId: string, sectionId: string): Promise<string[]> {
+  const [sections, codes, accounts] = await Promise.all([listSections(), listSortCodeSections(companyId), listAccounts(companyId)]);
+  const sectionOf = sectionResolver({ sections, sortCodeSections: new Map(codes.map((c) => [c.sortCode, c.sectionId])) });
+  return accounts.filter((a) => sectionOf(a).id === sectionId).map((a) => a.accountKey);
+}
+
+export async function loadMovements(
+  companyId: string,
+  accountKeys: readonly string[],
+  { from, to }: { from: string; to: string }
+): Promise<PnlMovementRow[]> {
+  if (accountKeys.length === 0) return [];
   const rows = await database
     .select({
       id: pnlMovement.id,
+      accountKey: pnlMovement.accountKey,
       valueDate: pnlMovement.valueDate,
       docDate: pnlMovement.docDate,
       reference1: pnlMovement.reference1,
@@ -245,7 +259,14 @@ export async function loadMovements(companyId: string, accountKey: string, month
       amount: pnlMovement.amount,
     })
     .from(pnlMovement)
-    .where(and(eq(pnlMovement.companyId, companyId), eq(pnlMovement.accountKey, accountKey), eq(pnlMovement.month, month)))
+    .where(
+      and(
+        eq(pnlMovement.companyId, companyId),
+        inArray(pnlMovement.accountKey, [...accountKeys]),
+        gte(pnlMovement.month, from),
+        lte(pnlMovement.month, to)
+      )
+    )
     .orderBy(asc(pnlMovement.valueDate), asc(pnlMovement.id));
   return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
 }
