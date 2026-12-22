@@ -2919,6 +2919,7 @@ export const he = {
         email_templates: "תבניות אימייל",
         management_companies: "חברות ניהול",
         clients: "לקוחות",
+        pnl: "רווח והפסד",
       },
 
       // Permission actions
@@ -3326,6 +3327,7 @@ export const he = {
       hashavshevetSends: "שליחות לחשבשבת",
       hashavshevetSettings: "הגדרות חשבשבת",
       debtAging: "גיול חובות ספקים",
+      pnl: "רווח והפסד",
       generalReports: "דוחות כלליים",
 
       // Settings

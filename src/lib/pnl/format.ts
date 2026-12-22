@@ -1,0 +1,12 @@
+/** Plain ASCII output: render inside dir="ltr", or a minus sign jumps to the wrong side in Hebrew. */
+
+const EMPTY = "–";
+/** `+ 0` turns -0 into 0. */
+const roundTo = (value: number, digits: number): number => Math.round(value * 10 ** digits) / 10 ** digits + 0;
+
+const fixed = (value: number, digits: number): string =>
+  roundTo(value, digits).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+export const formatAmount = (amount: number): string => (amount === 0 ? EMPTY : fixed(amount, 0));
+export const formatExact = (amount: number): string => fixed(amount, 2);
+export const formatShare = (share: number | null): string => (share === null ? "" : `${fixed(share * 100, 1)}%`);

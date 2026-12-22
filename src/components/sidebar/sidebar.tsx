@@ -57,6 +57,7 @@ import { useSidebar } from "./sidebar-context";
 import type { UserRole } from "@/db/schema";
 import { useState } from "react";
 import { useAwaitingCount } from "@/queries/hashavshevet";
+import { usePnlAccess } from "@/queries/pnl";
 
 interface NavChild {
   label: string;
@@ -125,6 +126,9 @@ export function Sidebar({ userRole, userName, userEmail, mobile }: SidebarProps)
   // Hashavshevet sends waiting for Reut's approval
   const { data: awaitingSendsData } = useAwaitingCount(isSuperUserOrAdmin);
   const awaitingSendsCount = awaitingSendsData || 0;
+
+  // P&L is its own permission, not part of the admin role
+  const { data: pnlAccess } = usePnlAccess(isSuperUserOrAdmin);
 
   const handleSignOut = async () => {
     await authClient.signOut();
@@ -277,6 +281,15 @@ export function Sidebar({ userRole, userName, userEmail, mobile }: SidebarProps)
                 href: "/admin/reports/supplier-commission",
                 icon: <Coins className="h-4 w-4" />,
               },
+              ...(pnlAccess?.view
+                ? [
+                    {
+                      label: he.sidebar.subNavigation.pnl,
+                      href: "/admin/pnl",
+                      icon: <FileBarChart className="h-4 w-4" />,
+                    },
+                  ]
+                : []),
             ],
           },
           {

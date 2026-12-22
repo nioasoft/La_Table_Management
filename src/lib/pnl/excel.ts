@@ -1,0 +1,73 @@
+import * as XLSX from "xlsx";
+
+import type { Cell, PnlReport, ReportSection } from "./build-report";
+import { columnLabel } from "./columns";
+import { pnlCopy } from "./copy";
+import { monthLabel } from "./months";
+
+/**
+ * The downloaded report: every month with an amount and a percent column, like
+ * the sheet Reut keeps by hand, with each section's accounts grouped under it.
+ */
+
+const AMOUNT_FORMAT = "#,##0";
+const PERCENT_FORMAT = "0.0%";
+/** Title, blank line, column headers. */
+const HEADER_ROWS = 3;
+
+interface SheetRow {
+  label: string;
+  cells: readonly Cell[];
+  /** An account under its section: grouped, and hidden when the section is folded. */
+  nested?: { hidden: boolean };
+}
+
+const sectionRows = (section: ReportSection): SheetRow[] => [
+  { label: section.name, cells: section.cells },
+  ...section.accounts.map((a) => ({ label: a.name, cells: a.cells, nested: { hidden: !section.defaultOpen } })),
+];
+
+const bodyRows = (report: PnlReport): SheetRow[] => [
+  ...report.sections.flatMap(sectionRows),
+  { label: pnlCopy.totalRevenue, cells: report.totals.revenue },
+  { label: pnlCopy.totalExpenses, cells: report.totals.expenses },
+  { label: pnlCopy.profit, cells: report.totals.profit },
+];
+
+const numberCell = (value: number, format: string): XLSX.CellObject => ({ t: "n", v: value, z: format });
+
+function sheetTitle(report: PnlReport, companyName: string): string {
+  const months = report.columns.filter((c) => c.kind === "month").map((c) => monthLabel(c.months[0]));
+  const period = months.length > 1 ? pnlCopy.monthRange(months[0], months[months.length - 1]) : months[0];
+  return [pnlCopy.pageTitle, companyName, period].join(" · ");
+}
+
+export function reportWorkbook(report: PnlReport, companyName: string): Uint8Array {
+  const rows = bodyRows(report);
+  const sheet = XLSX.utils.aoa_to_sheet([
+    [sheetTitle(report, companyName)],
+    [],
+    [pnlCopy.lineColumn, ...report.columns.flatMap((c) => [columnLabel(c), "%"])],
+    // A text cell, never a formula: the label is whatever the account is called in Hashavshevet.
+    ...rows.map((row) => [
+      { t: "s", v: row.label } satisfies XLSX.CellObject,
+      ...row.cells.flatMap((c) => [
+        numberCell(c.amount, AMOUNT_FORMAT),
+        c.share === null ? null : numberCell(c.share, PERCENT_FORMAT),
+      ]),
+    ]),
+  ]);
+
+  sheet["!cols"] = [{ wch: 34 }, ...report.columns.flatMap(() => [{ wch: 14 }, { wch: 8 }])];
+  sheet["!rows"] = [
+    ...Array.from({ length: HEADER_ROWS }, () => ({})),
+    ...rows.map((row) => (row.nested ? { level: 1, hidden: row.nested.hidden } : {})),
+  ];
+  // The section's own row sits above its accounts.
+  sheet["!outline"] = { above: true };
+
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, pnlCopy.pageTitle);
+  book.Workbook = { Views: [{ RTL: true }] };
+  return XLSX.write(book, { type: "array", bookType: "xlsx" }) as Uint8Array;
+}
