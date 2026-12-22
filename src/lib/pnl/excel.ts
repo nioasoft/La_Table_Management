@@ -27,10 +27,12 @@ interface SheetRow {
 const manualMonths = (report: PnlReport, cells: ReportSection["accounts"][number]["cells"]): string =>
   report.columns.flatMap((c, i) => (cells[i].mark === "manual" ? [pnlCopy.manualIn(monthLabel(c.months[0]))] : [])).join(", ");
 
-const sectionRows = (report: PnlReport, section: ReportSection): SheetRow[] => [
-  { label: section.name, cells: section.cells },
-  ...section.accounts.map((a) => ({ label: a.name, cells: a.cells, notes: manualMonths(report, a.cells), nested: { hidden: !section.defaultOpen } })),
-];
+function sectionRows(report: PnlReport, section: ReportSection): SheetRow[] {
+  const nested = { hidden: !section.defaultOpen };
+  const accounts = section.accounts.map((a): SheetRow => ({ label: a.name, cells: a.cells, notes: manualMonths(report, a.cells), nested }));
+  if (section.subtotal) accounts.splice(section.subtotal.count, 0, { label: pnlCopy.totalPurchases, cells: section.subtotal.cells, nested });
+  return [{ label: section.name, cells: section.cells }, ...accounts];
+}
 
 const bodyRows = (report: PnlReport): SheetRow[] => [
   ...report.sections.flatMap((s) => sectionRows(report, s)),

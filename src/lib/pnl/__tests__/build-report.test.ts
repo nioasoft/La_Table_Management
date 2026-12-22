@@ -100,6 +100,26 @@ describe("buildReport", () => {
     ]);
   });
 
+  it("adds up the suppliers' purchases before stock and transfers, whatever the sort order", () => {
+    const base = input();
+    const report = buildReport({
+      ...base,
+      // Moved into food by hand: a purchase, though its code sorts after the stock's.
+      accounts: [...base.accounts, { accountKey: "יין", name: "קניות יין", displayName: null, sortCode: 740, sectionId: "food" }],
+      amounts: [...base.amounts, { accountKey: "יין", month: "2026-11", amount: -30 }],
+    });
+    const food = report.sections.find((s) => s.id === "food");
+    expect(food?.accounts.map((a) => a.name)).toEqual(["קניות בשר", "קניות יין", "מלאי סגירה"]);
+    expect(food?.subtotal?.count).toBe(2);
+    expect(food?.subtotal?.cells[at(report, "2026-11")]).toEqual({ amount: 430, share: 0.43 });
+    expect(food?.cells[at(report, "2026-11")].amount).toBe(330);
+  });
+
+  it("has no purchases line in other sections, or when nothing follows it", () => {
+    const report = buildReport(input({ amounts: [{ accountKey: "ק בשר", month: "2026-11", amount: -400 }, { accountKey: "ניהול", month: "2026-11", amount: -50 }] }));
+    expect(report.sections.map((s) => s.subtotal)).toEqual([null, null]);
+  });
+
   it("totals revenue, expenses and profit per column", () => {
     const report = buildReport(input());
     const nov = at(report, "2026-11");
