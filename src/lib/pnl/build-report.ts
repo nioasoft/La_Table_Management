@@ -8,7 +8,8 @@ import { reportColumns, type ColumnSpec, type ReportView } from "./months";
  * shown flipped, so a cost reads as a positive number and a credit as negative.
  */
 
-export type SectionKind = "revenue" | "cost" | "expense" | "finance" | "unassigned";
+/** "excluded": not operational, so out of the report, its totals and its percentages. */
+export type SectionKind = "revenue" | "cost" | "expense" | "finance" | "excluded" | "unassigned";
 
 export interface SectionInfo {
   id: string;
@@ -206,7 +207,9 @@ function reportRows(input: ReportInput, columns: readonly ColumnSpec[]): { rows:
   const amounts = new Amounts(input);
   const infoOf = new Map(input.accounts.map((a) => [a.accountKey, a]));
   const sectionOf = sectionResolver(input);
-  const keys = [...new Set([...input.amounts, ...input.settings].map((a) => a.accountKey))];
+  const keys = [...new Set([...input.amounts, ...input.settings].map((a) => a.accountKey))].filter(
+    (key) => sectionOf(infoOf.get(key)).kind !== "excluded"
+  );
   const sums = new Map(
     keys.map((key) => [key, columns.map((c) => c.months.reduce((sum, month) => sum + amounts.shown(key, month), 0))])
   );

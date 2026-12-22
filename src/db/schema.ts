@@ -4536,11 +4536,11 @@ export const pnlSection = pgTable(
     /** A readable slug ("revenue", "food"). */
     id: text("id").primaryKey(),
     nameHe: text("name_he").notNull(),
-    kind: text("kind").$type<"revenue" | "cost" | "expense" | "finance">().notNull(),
+    kind: text("kind").$type<"revenue" | "cost" | "expense" | "finance" | "excluded">().notNull(),
     position: integer("position").notNull(),
     defaultOpen: boolean("default_open").default(false).notNull(),
   },
-  (table) => [check("pnl_section_kind_check", sql`${table.kind} IN ('revenue', 'cost', 'expense', 'finance')`)],
+  (table) => [check("pnl_section_kind_check", sql`${table.kind} IN ('revenue', 'cost', 'expense', 'finance', 'excluded')`)],
 );
 
 export type PnlSectionRow = typeof pnlSection.$inferSelect;
