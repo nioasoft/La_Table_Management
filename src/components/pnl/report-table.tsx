@@ -26,6 +26,9 @@ interface OpenCell {
 const LINE = "border-b border-border";
 const STICKY = "sticky start-0 z-10 w-44 min-w-44 border-e sm:w-60 sm:min-w-60";
 
+/** Reut checks these in outside software until the system connects to it. */
+const CHECKED_ELSEWHERE: ReadonlySet<string> = new Set(["food", "labor"]);
+
 interface AmountCellsProps {
   columns: readonly Column[];
   cells: ReadonlyArray<Cell & Partial<AccountCell>>;
@@ -188,6 +191,7 @@ function SectionRows({ section, expanded, onToggle, ...shared }: SectionRowsProp
           {section.target != null && (
             <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.target(formatTarget(section.target))}</p>
           )}
+          {CHECKED_ELSEWHERE.has(section.id) && <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.checkElsewhere}</p>}
           {isUnassigned && <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.unassignedHint}</p>}
         </th>
         <AmountCells
@@ -205,11 +209,11 @@ function SectionRows({ section, expanded, onToggle, ...shared }: SectionRowsProp
           <Fragment key={account.accountKey}>
             <AccountRows {...shared} account={account} sign={sign} />
             {section.subtotal?.count === i + 1 && (
-              <tr className="font-medium">
-                <th scope="row" className={cn(LINE, STICKY, "bg-background py-2 pe-2 ps-9 text-start font-medium")}>
+              <tr className="font-bold">
+                <th scope="row" className={cn(LINE, STICKY, "border-y-2 bg-muted py-2 pe-2 ps-9 text-start font-bold")}>
                   {pnlCopy.totalPurchases}
                 </th>
-                <AmountCells columns={report.columns} cells={section.subtotal.cells} reportMonth={report.month} />
+                <AmountCells columns={report.columns} cells={section.subtotal.cells} reportMonth={report.month} className="border-y-2 bg-muted" />
               </tr>
             )}
           </Fragment>

@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
     saveSectionTarget: vi.fn(),
     saveCell: vi.fn(),
   },
+  revenue: { loadRevenueCheckSource: vi.fn() },
   refreshCompany: vi.fn(),
 }));
 
@@ -32,6 +33,7 @@ vi.mock("@/lib/api-middleware", () => ({
 }));
 // No test may reach the DB or Hashavshevet.
 vi.mock("@/data-access/pnl", () => h.data);
+vi.mock("@/data-access/pnl-revenue-check", () => h.revenue);
 vi.mock("@/lib/pnl/refresh", () => ({ refreshCompany: h.refreshCompany }));
 
 import { GET as getAccess } from "@/app/api/pnl/access/route";
@@ -64,6 +66,7 @@ beforeEach(() => {
   h.data.getPnlCompany.mockImplementation(async (id: string) => (id === "c-1" ? { id, fileName: "demo", nameHe: "מסעדה" } : null));
   h.data.listPnlCompanies.mockResolvedValue([]);
   h.data.loadReportSource.mockResolvedValue(source);
+  h.revenue.loadRevenueCheckSource.mockResolvedValue(null);
   h.data.loadMovements.mockResolvedValue([]);
   h.data.loadPnlSettings.mockResolvedValue({ sections: [], sortCodes: [], accounts: [] });
   h.data.saveSortCodeSection.mockResolvedValue(true);
@@ -87,6 +90,7 @@ const writes: Array<[string, (id?: string) => Promise<Response>]> = [
 ];
 const noDataTouched = () => {
   for (const [name, fn] of Object.entries(h.data)) if (vi.isMockFunction(fn)) expect(fn, name).not.toHaveBeenCalled();
+  expect(h.revenue.loadRevenueCheckSource).not.toHaveBeenCalled();
   expect(h.refreshCompany).not.toHaveBeenCalled();
 };
 
@@ -264,6 +268,24 @@ describe("cells", () => {
       expect(h.data.saveCell).not.toHaveBeenCalled();
     }
   );
+});
+
+describe("income against Tabit", () => {
+  const load = async () => (await json(await getReport(get("/companies/c-1/report?month=2026-11"), ctx()))).data?.revenueCheck;
+
+  it("comes with the report, for the same company and month", async () => {
+    h.revenue.loadRevenueCheckSource.mockResolvedValue({
+      ledger: 3000,
+      restaurants: [{ name: "דוגמה", turnover: { receipts: 1180, tips: 0, vatFactor: 1.18 } }],
+      documents: [],
+    });
+    expect(await load()).toMatchObject({ gap: 2000, isOff: true });
+    expect(h.revenue.loadRevenueCheckSource).toHaveBeenCalledWith("c-1", "2026-11");
+  });
+
+  it("is null for a company with no restaurant linked", async () => {
+    expect(await load()).toBeNull();
+  });
 });
 
 describe("settings", () => {

@@ -8,6 +8,7 @@ import { EmptyBlock, LoadingBlock, QueryBoundary } from "@/components/hashavshev
 import { RefreshStatus } from "@/components/pnl/refresh-status";
 import { ReportTable } from "@/components/pnl/report-table";
 import { ReportToolbar } from "@/components/pnl/report-toolbar";
+import { RevenueCheckCard } from "@/components/pnl/revenue-check-card";
 import { useRefreshCompanies } from "@/components/pnl/use-refresh-companies";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { DEFAULT_VIEW, monthLabel, type ReportView } from "@/lib/pnl/months";
@@ -90,7 +91,12 @@ function ReportScreen({ data }: { data: PnlCompaniesDto }) {
         empty={<EmptyBlock title={pnlCopy.empty(monthLabel(month))} hint={data.canEdit ? pnlCopy.emptyHint : pnlCopy.emptyHintViewer} />}
       >
         {/* A new company, month or view starts folded as configured, with no movements open. */}
-        {report.data && <ReportTable key={`${company.id} ${month} ${JSON.stringify(view)}`} companyId={company.id} report={report.data} canEdit={data.canEdit} />}
+        {report.data && (
+          <div key={`${company.id} ${month} ${JSON.stringify(view)}`} className="space-y-4">
+            <RevenueCheckCard month={month} check={report.data.revenueCheck} />
+            <ReportTable companyId={company.id} report={report.data} canEdit={data.canEdit} />
+          </div>
+        )}
       </QueryBoundary>
     </div>
   );

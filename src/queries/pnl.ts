@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PnlCompanyStatus, PnlMovementRow, PnlSettings } from "@/data-access/pnl";
 import type { PnlReport } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
+import type { RevenueCheck } from "@/lib/pnl/revenue-check";
 import type { ReportView } from "@/lib/pnl/months";
 import type { PnlCellSetting, PnlSettingsPatch } from "@/schemas/pnl";
 
@@ -14,6 +15,9 @@ export interface PnlCompaniesDto {
   defaultMonth: string;
   canEdit: boolean;
 }
+
+/** The report, and the month's income against Tabit (null = no turnover to compare with). */
+export type PnlReportDto = PnlReport & { revenueCheck: RevenueCheck | null };
 
 export const pnlKeys = {
   all: ["pnl"] as const,
@@ -76,7 +80,7 @@ export function usePnlCompanies() {
 export function usePnlReport(companyId: string | null, month: string | null, view: ReportView) {
   return useQuery({
     queryKey: pnlKeys.report(companyId ?? "", month ?? "", view),
-    queryFn: () => request<PnlReport>(companyUrl(companyId ?? "", `report?${new URLSearchParams({ month: month ?? "", ...viewParams(view) }).toString()}`)),
+    queryFn: () => request<PnlReportDto>(companyUrl(companyId ?? "", `report?${new URLSearchParams({ month: month ?? "", ...viewParams(view) }).toString()}`)),
     enabled: companyId !== null && month !== null,
   });
 }
