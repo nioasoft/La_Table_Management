@@ -26,7 +26,7 @@ describe("parseRoyaltyRevenueFile", () => {
 
     expect(result.success).toBe(false);
     expect(result.errors).toContain(
-      "הקובץ מכסה 03/04/2026–02/07/2026 — יותר מחודש אחד. ייצאי מטאבית קובץ של חודש בודד",
+      "הקובץ מכסה 03/04/2026–02/07/2026 — יותר מחודש אחד. ייצאי מטאביט קובץ של חודש בודד",
     );
     expect(
       result.data?.rows.map(
@@ -92,7 +92,7 @@ describe("parseRoyaltyRevenueFile", () => {
 
     expect(result.success).toBe(false);
     expect(result.errors).toContain(
-      "הקובץ מכסה 03/04/2026–02/07/2026 — יותר מחודש אחד. ייצאי מטאבית קובץ של חודש בודד",
+      "הקובץ מכסה 03/04/2026–02/07/2026 — יותר מחודש אחד. ייצאי מטאביט קובץ של חודש בודד",
     );
     expect(
       result.data?.rows.map(({ branchName, receipts, tips }) => ({
@@ -125,7 +125,7 @@ describe("parseRoyaltyRevenueFile", () => {
 
     expect(result.success).toBe(false);
     expect(result.errors).toContain(
-      "הקובץ מכסה 03/04/2026–02/07/2026 — יותר מחודש אחד. ייצאי מטאבית קובץ של חודש בודד",
+      "הקובץ מכסה 03/04/2026–02/07/2026 — יותר מחודש אחד. ייצאי מטאביט קובץ של חודש בודד",
     );
     expect(
       result.data?.rows.map(
@@ -332,7 +332,7 @@ describe("parseRoyaltyRevenueFile", () => {
 
     expect(result.success).toBe(false);
     expect(result.errors).toContain(
-      "הקובץ מכסה 03/04/2026–02/07/2026 — יותר מחודש אחד. ייצאי מטאבית קובץ של חודש בודד",
+      "הקובץ מכסה 03/04/2026–02/07/2026 — יותר מחודש אחד. ייצאי מטאביט קובץ של חודש בודד",
     );
     expect(result.data?.rows[0].period).toBeNull();
   });
@@ -391,7 +391,7 @@ describe("parseRoyaltyRevenueFile", () => {
 
     expect(result.success).toBe(false);
     expect(result.errors).toContain(
-      "הקובץ מכסה 03/04/2026–02/07/2026 — יותר מחודש אחד. ייצאי מטאבית קובץ של חודש בודד",
+      "הקובץ מכסה 03/04/2026–02/07/2026 — יותר מחודש אחד. ייצאי מטאביט קובץ של חודש בודד",
     );
   });
 

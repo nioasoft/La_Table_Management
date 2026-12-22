@@ -187,7 +187,7 @@ export default function FranchiseeRoyaltyTiersPage() {
   return (
     <ReportLayout
       title="אישור מדרגות תמלוגים"
-      description="עברי על המדרגות של כל זכיין ואשרי אותן. עד לאישור, שורות החיוב של אותו זכיין נחסמות בקליטת קובץ טאבית."
+      description="עברי על המדרגות של כל זכיין ואשרי אותן. עד לאישור, שורות החיוב של אותו זכיין נחסמות בקליטת קובץ טאביט."
       breadcrumbs={[
         { label: "ניהול", href: "/admin" },
         { label: "זכיינים", href: "/admin/franchisees" },

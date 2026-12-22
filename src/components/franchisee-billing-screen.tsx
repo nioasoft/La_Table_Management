@@ -191,7 +191,7 @@ function BillingEmptyState({ hasSource }: { readonly hasSource: boolean }) {
       <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">
         {hasSource
           ? "תקני את החסימות שמופיעות מעל אזור זה והעלי את הקובץ מחדש."
-          : "בחרי קובץ מחזור חודשי מטאבית. לאחר העיבוד, שורות הטיוטה יופיעו כאן."}
+          : "בחרי קובץ מחזור חודשי מטאביט. לאחר העיבוד, שורות הטיוטה יופיעו כאן."}
       </p>
     </div>
   );

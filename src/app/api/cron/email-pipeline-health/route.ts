@@ -596,7 +596,7 @@ function buildAlerts(
 
   for (const d of tabitDivergences) {
     alerts.push(
-      `${d.clientCode} / ${d.franchiseeName} ${d.periodMonth}/${d.periodYear}: פער ${d.divergencePct}% מול טאבית — דוח ${fmt(d.reportAmount)} מול טאבית ${fmt(d.tabitAmount)}. בדוק אם הדוח חלקי, שויך לזכיין הלא נכון, או נדרס.`,
+      `${d.clientCode} / ${d.franchiseeName} ${d.periodMonth}/${d.periodYear}: פער ${d.divergencePct}% מול טאביט — דוח ${fmt(d.reportAmount)} מול טאביט ${fmt(d.tabitAmount)}. בדוק אם הדוח חלקי, שויך לזכיין הלא נכון, או נדרס.`,
     );
   }
 

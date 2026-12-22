@@ -148,7 +148,7 @@ function missingHeaderError(rows: readonly (readonly unknown[])[]): string {
     row.map(normalizeHeader).includes("סהכ תקבולים"),
   );
   return hasAmountHeader
-    ? "הקובץ אינו מקובץ לפי סניף — ייצאי מטאבית בקיבוץ לפי סניף"
+    ? "הקובץ אינו מקובץ לפי סניף — ייצאי מטאביט בקיבוץ לפי סניף"
     : 'לא נמצאו כותרות "סניף", "סה״כ תקבולים" ו"סה״כ טיפ"';
 }
 
@@ -264,7 +264,7 @@ function resolveFilterPeriod(rows: readonly (readonly unknown[])[]): {
   if (!isSingleMonth) {
     return {
       period: null,
-      error: `הקובץ מכסה ${formatIsoDate(range.from)}–${formatIsoDate(range.to)} — יותר מחודש אחד. ייצאי מטאבית קובץ של חודש בודד`,
+      error: `הקובץ מכסה ${formatIsoDate(range.from)}–${formatIsoDate(range.to)} — יותר מחודש אחד. ייצאי מטאביט קובץ של חודש בודד`,
     };
   }
 
@@ -423,7 +423,7 @@ export function parseRoyaltyRevenueFile(
     return {
       success: false,
       data: null,
-      errors: [`שגיאה בקריאת קובץ טאבית: ${message}`],
+      errors: [`שגיאה בקריאת קובץ טאביט: ${message}`],
       warnings,
     };
   }
