@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+
+import { buildReport, type ReportInput } from "@/lib/pnl/build-report";
+import { addMonths, lastFullMonth, monthLabel, reportColumns } from "@/lib/pnl/months";
+
+describe("months", () => {
+  it("steps across the year boundary", () => {
+    expect(addMonths("2026-01", -1)).toBe("2025-12");
+    expect(addMonths("2025-11", 3)).toBe("2026-02");
+    expect(addMonths("2026-11", -12)).toBe("2025-11");
+  });
+
+  it("opens the report on the last month that already ended", () => {
+    expect(lastFullMonth("2026-12-16")).toBe("2026-11");
+    expect(lastFullMonth("2027-01-01")).toBe("2026-12");
+  });
+
+  it("names months in Hebrew", () => {
+    expect(monthLabel("2026-11")).toBe("נובמבר 2026");
+  });
+
+  it("shows four months, the same month last year and the year so far", () => {
+    expect(reportColumns("2026-02", "recent")).toEqual([
+      { key: "2025-11", kind: "month", months: ["2025-11"] },
+      { key: "2025-12", kind: "month", months: ["2025-12"] },
+      { key: "2026-01", kind: "month", months: ["2026-01"] },
+      { key: "2026-02", kind: "month", months: ["2026-02"] },
+      { key: "prev-year", kind: "prevYear", months: ["2025-02"] },
+      { key: "ytd", kind: "ytd", months: ["2026-01", "2026-02"] },
+    ]);
+  });
+
+  it("shows January up to the report month in the full-year view", () => {
+    expect(reportColumns("2026-03", "year").map((c) => c.key)).toEqual(["2026-01", "2026-02", "2026-03", "ytd"]);
+  });
+});
+
+const sections: ReportInput["sections"] = [
+  { id: "revenue", name: "הכנסות", kind: "revenue", position: 1, defaultOpen: true },
+  { id: "food", name: "עלות מזון", kind: "cost", position: 2, defaultOpen: false },
+  { id: "rent", name: "שכירות ודמי ניהול", kind: "expense", position: 3, defaultOpen: true },
+  { id: "finance", name: "מימון ואחר", kind: "finance", position: 9, defaultOpen: false },
+];
+
+const input = (over: Partial<ReportInput> = {}): ReportInput => ({
+  month: "2026-11",
+  view: "recent",
+  sections,
+  sortCodeSections: new Map([[700, "revenue"], [710, "food"], [711, "food"], [730, "rent"], [900, "finance"]]),
+  accounts: [
+    { accountKey: "הכנסות", name: "הכנסות", displayName: null, sortCode: 700, sectionId: null },
+    { accountKey: "הכנסותנ", name: "הכנסות נתנזון", displayName: null, sortCode: 700, sectionId: null },
+    { accountKey: "ק בשר", name: "קניות בשר", displayName: null, sortCode: 710, sectionId: null },
+    { accountKey: "מלאי ס", name: "מלאי סגירה", displayName: null, sortCode: 711, sectionId: null },
+    { accountKey: "ניהול", name: "דמי ניהול קניון", displayName: "דמי ניהול", sortCode: 730, sectionId: null },
+  ],
+  amounts: [
+    { accountKey: "הכנסות", month: "2026-11", amount: 800 },
+    { accountKey: "הכנסותנ", month: "2026-11", amount: 200 },
+    { accountKey: "ק בשר", month: "2026-11", amount: -400 },
+    { accountKey: "מלאי ס", month: "2026-11", amount: 100 },
+    { accountKey: "ניהול", month: "2026-11", amount: -50 },
+    { accountKey: "הכנסות", month: "2026-10", amount: 500 },
+    { accountKey: "הכנסות", month: "2026-01", amount: 1000 },
+    { accountKey: "הכנסות", month: "2025-11", amount: 600 },
+    { accountKey: "ק בשר", month: "2025-11", amount: -300 },
+  ],
+  ...over,
+});
+
+const at = (report: ReturnType<typeof buildReport>, key: string) => report.columns.findIndex((c) => c.key === key);
+
+describe("buildReport", () => {
+  it("shows income and costs as positive numbers, each with its share of revenue", () => {
+    const report = buildReport(input());
+    const nov = at(report, "2026-11");
+    const [revenue, food, rent] = report.sections;
+    expect(revenue.cells[nov]).toEqual({ amount: 1000, share: 1 });
+    expect(food.cells[nov]).toEqual({ amount: 300, share: 0.3 });
+    expect(rent.cells[nov]).toEqual({ amount: 50, share: 0.05 });
+  });
+
+  it("subtracts closing stock inside the food section", () => {
+    const report = buildReport(input());
+    const food = report.sections.find((s) => s.id === "food");
+    expect(food?.accounts.map((a) => [a.name, a.cells[at(report, "2026-11")].amount])).toEqual([
+      ["קניות בשר", 400],
+      ["מלאי סגירה", -100],
+    ]);
+  });
+
+  it("totals revenue, expenses and profit per column", () => {
+    const report = buildReport(input());
+    const nov = at(report, "2026-11");
+    expect(report.totals.revenue[nov].amount).toBe(1000);
+    expect(report.totals.expenses[nov]).toEqual({ amount: 350, share: 0.35 });
+    expect(report.totals.profit[nov]).toEqual({ amount: 650, share: 0.65 });
+  });
+
+  it("compares to the same month last year and adds up the year so far", () => {
+    const report = buildReport(input());
+    expect(report.totals.profit[at(report, "prev-year")].amount).toBe(300);
+    expect(report.totals.revenue[at(report, "ytd")].amount).toBe(2500);
+  });
+
+  it("has no share for an account with nothing in the column", () => {
+    const revenue = buildReport(input()).sections[0];
+    const report = buildReport(input());
+    const second = revenue.accounts.find((x) => x.accountKey === "הכנסותנ");
+    expect(second?.cells[at(report, "2026-10")]).toEqual({ amount: 0, share: null });
+  });
+
+  it("has no share when the column has no revenue", () => {
+    const report = buildReport(input({ amounts: [{ accountKey: "ניהול", month: "2026-11", amount: -50 }] }));
+    const rent = report.sections.find((s) => s.id === "rent");
+    expect(rent?.cells[at(report, "2026-11")]).toEqual({ amount: 50, share: null });
+  });
+
+  it("marks a column nobody posted to, like last year for a new branch", () => {
+    const report = buildReport(input({ amounts: [{ accountKey: "הכנסות", month: "2026-11", amount: 800 }] }));
+    expect(report.columns[at(report, "prev-year")].hasData).toBe(false);
+    expect(report.columns[at(report, "2026-11")].hasData).toBe(true);
+  });
+
+  it("uses Reut's name for the row and keeps Hashavshevet's beside it", () => {
+    const rent = buildReport(input()).sections.find((s) => s.id === "rent");
+    expect(rent?.accounts[0]).toMatchObject({ name: "דמי ניהול", originalName: "דמי ניהול קניון" });
+  });
+
+  it("leaves out accounts with nothing in any shown column", () => {
+    const report = buildReport(input({ amounts: [{ accountKey: "הכנסות", month: "2026-11", amount: 800 }] }));
+    expect(report.sections.flatMap((s) => s.accounts.map((a) => a.accountKey))).toEqual(["הכנסות"]);
+  });
+
+  it("puts an account with an unmapped or unknown sort code under 'not assigned', and still counts it in the profit", () => {
+    const base = input();
+    const report = buildReport({
+      ...base,
+      accounts: [
+        ...base.accounts,
+        { accountKey: "חדש", name: "חשבון חדש", displayName: null, sortCode: 745, sectionId: null },
+        { accountKey: "פחת", name: "פחת", displayName: null, sortCode: null, sectionId: null },
+      ],
+      amounts: [
+        ...base.amounts,
+        { accountKey: "חדש", month: "2026-11", amount: -30 },
+        { accountKey: "פחת", month: "2026-11", amount: -20 },
+      ],
+    });
+    const last = report.sections.at(-1);
+    expect(last).toMatchObject({ id: "unassigned", kind: "unassigned", defaultOpen: true });
+    expect(last?.accounts.map((a) => a.accountKey).sort()).toEqual(["חדש", "פחת"]);
+    expect(report.totals.profit[at(report, "2026-11")].amount).toBe(600);
+  });
+
+  it("lets an account's own section win over its sort code", () => {
+    const base = input();
+    const report = buildReport({
+      ...base,
+      accounts: base.accounts.map((a) => (a.accountKey === "ניהול" ? { ...a, sectionId: "finance" } : a)),
+    });
+    expect(report.sections.map((s) => s.id)).toEqual(["revenue", "food", "finance"]);
+  });
+
+  it("counts an amount whose account is unknown instead of dropping it", () => {
+    const base = input();
+    const report = buildReport({ ...base, amounts: [...base.amounts, { accountKey: "רוח", month: "2026-11", amount: -10 }] });
+    expect(report.totals.profit[at(report, "2026-11")].amount).toBe(640);
+    expect(report.sections.at(-1)?.id).toBe("unassigned");
+  });
+
+  it("adds cents exactly", () => {
+    const report = buildReport(
+      input({
+        amounts: [
+          { accountKey: "הכנסות", month: "2026-11", amount: 0.1 },
+          { accountKey: "הכנסותנ", month: "2026-11", amount: 0.2 },
+        ],
+      })
+    );
+    expect(report.totals.revenue[at(report, "2026-11")].amount).toBe(0.3);
+  });
+
+  it("keeps every amount of the column: profit equals the sum of all movements", () => {
+    const base = input();
+    const sum = base.amounts.filter((a) => a.month === "2026-11").reduce((s, a) => s + a.amount, 0);
+    const report = buildReport(base);
+    expect(report.totals.profit[at(report, "2026-11")].amount).toBe(sum);
+  });
+});

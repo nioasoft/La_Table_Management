@@ -16,6 +16,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { getUserById } from "@/data-access/users";
+import type { ModulePermission, UserPermissions } from "@/db/schema";
+import { resolveModulePermission } from "@/lib/permissions";
 import { auth } from "@/utils/auth";
 
 // User roles in the system
@@ -146,6 +149,34 @@ export async function requireAnyAuthenticatedUser(
   request: NextRequest
 ): Promise<AuthenticatedSession | NextResponse> {
   return requireRole(request, ["super_user", "admin", "franchisee_owner"]);
+}
+
+/**
+ * The caller's rights in the P&L module. Read from the user row, because the
+ * session is cached for minutes and P&L movements include payroll.
+ * Franchisee owners get nothing here: these rights cover every company.
+ */
+export async function getPnlPermission(userId: string): Promise<Pick<ModulePermission, "view" | "edit">> {
+  const row = await getUserById(userId);
+  if (!row || row.status !== "active" || (row.role !== "super_user" && row.role !== "admin")) {
+    return { view: false, edit: false };
+  }
+  const { view, edit } = resolveModulePermission(row.role, row.permissions as UserPermissions | null, "pnl");
+  return { view, edit };
+}
+
+/**
+ * Require the P&L module permission, on top of an active session.
+ * view = reports; edit = refresh and settings.
+ */
+export async function requirePnlPermission(
+  request: NextRequest,
+  action: "view" | "edit"
+): Promise<AuthenticatedSession | NextResponse> {
+  const authResult = await requireAuth(request);
+  if (authResult instanceof NextResponse) return authResult;
+  const permission = await getPnlPermission(authResult.user.id);
+  return permission[action] ? authResult : forbiddenResponse();
 }
 
 /**

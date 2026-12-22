@@ -11,10 +11,13 @@ import {
   jsonb,
   uniqueIndex,
   check,
+  bigint,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 import type { RoyaltyTier, RoyaltyTierBasis } from "@/lib/royalty";
 import { HASHAVSHEVET_SEND_STATUSES } from "@/lib/hashavshevet/types";
+import type { RefreshSummary } from "@/lib/pnl/refresh";
 
 // ============================================================================
 // ENUMS
@@ -239,7 +242,8 @@ export type SystemModule =
   | "users"
   | "email_templates"
   | "management_companies"
-  | "clients";
+  | "clients"
+  | "pnl";
 
 // Permission for a single module
 export type ModulePermission = {
@@ -269,6 +273,7 @@ export const DEFAULT_PERMISSIONS: Record<UserRole, UserPermissions> = {
     email_templates: { view: true, edit: true, create: true, delete: true, approve: true },
     management_companies: { view: true, edit: true, create: true, delete: true, approve: true },
     clients: { view: true, edit: true, create: true, delete: true, approve: true },
+    pnl: { view: true, edit: true, create: true, delete: true, approve: true },
   },
   admin: {
     brands: { view: true, edit: true, create: true, delete: false, approve: false },
@@ -282,6 +287,7 @@ export const DEFAULT_PERMISSIONS: Record<UserRole, UserPermissions> = {
     email_templates: { view: true, edit: true, create: true, delete: false, approve: false },
     management_companies: { view: true, edit: true, create: false, delete: false, approve: false },
     clients: { view: true, edit: true, create: true, delete: false, approve: true },
+    pnl: { view: false, edit: false, create: false, delete: false, approve: false },
   },
   franchisee_owner: {
     brands: { view: true, edit: false, create: false, delete: false, approve: false },
@@ -295,6 +301,7 @@ export const DEFAULT_PERMISSIONS: Record<UserRole, UserPermissions> = {
     email_templates: { view: false, edit: false, create: false, delete: false, approve: false },
     management_companies: { view: true, edit: false, create: false, delete: false, approve: false },
     clients: { view: true, edit: false, create: false, delete: false, approve: false },
+    pnl: { view: false, edit: false, create: false, delete: false, approve: false },
   },
 };
 
@@ -311,6 +318,7 @@ export const SYSTEM_MODULES: SystemModule[] = [
   "email_templates",
   "management_companies",
   "clients",
+  "pnl",
 ];
 
 // List of all permission actions (for iteration)
@@ -547,6 +555,8 @@ export const hashavshevetCompany = pgTable(
      * null = the company collects no supplier commissions; its aging is never pulled.
      */
     debtSortCode: integer("debt_sort_code"),
+    /** The company is a restaurant with a monthly P&L report (/admin/pnl). */
+    pnlEnabled: boolean("pnl_enabled").default(false).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     updatedBy: text("updated_by").references(() => user.id, {
@@ -4513,3 +4523,134 @@ export const debtReminderLog = pgTable(
 );
 
 export type DebtReminderLog = typeof debtReminderLog.$inferSelect;
+
+// ============================================================================
+// P&L REPORT (src/lib/pnl) - Hashavshevet's layer is replaced on every refresh;
+// Reut's layer is keyed by company + account and survives it.
+// ============================================================================
+
+/** The report's sections, one catalog for every company so branches can be compared. */
+export const pnlSection = pgTable(
+  "pnl_section",
+  {
+    /** A readable slug ("revenue", "food"). */
+    id: text("id").primaryKey(),
+    nameHe: text("name_he").notNull(),
+    kind: text("kind").$type<"revenue" | "cost" | "expense" | "finance">().notNull(),
+    position: integer("position").notNull(),
+    defaultOpen: boolean("default_open").default(false).notNull(),
+  },
+  (table) => [check("pnl_section_kind_check", sql`${table.kind} IN ('revenue', 'cost', 'expense', 'finance')`)],
+);
+
+export type PnlSectionRow = typeof pnlSection.$inferSelect;
+
+/** Reut's: which section a sort code belongs to. Per company, because the same code means different things. */
+export const pnlSortCodeMap = pgTable(
+  "pnl_sort_code_map",
+  {
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    sortCode: integer("sort_code").notNull(),
+    sectionId: text("section_id")
+      .notNull()
+      .references(() => pnlSection.id, { onDelete: "restrict" }),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [primaryKey({ name: "pnl_sort_code_map_pk", columns: [table.companyId, table.sortCode] })],
+);
+
+/** Hashavshevet's: the P&L accounts. Upserted on refresh, never deleted. */
+export const pnlAccount = pgTable(
+  "pnl_account",
+  {
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    accountKey: text("account_key").notNull(),
+    name: text("name").notNull(),
+    /** null = no trial balance ever listed the account, so its sort code is unknown. */
+    sortCode: integer("sort_code"),
+    firstSeenAt: timestamp("first_seen_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ name: "pnl_account_pk", columns: [table.companyId, table.accountKey] })],
+);
+
+/** One row per refresh. The partial unique index is the lock: one running refresh per company. */
+export const pnlRefresh = pgTable(
+  "pnl_refresh",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    status: text("status").$type<"running" | "ok" | "failed">().notNull(),
+    startedBy: text("started_by").references(() => user.id, { onDelete: "set null" }),
+    startedAt: timestamp("started_at").defaultNow().notNull(),
+    finishedAt: timestamp("finished_at"),
+    years: jsonb("years").$type<number[]>(),
+    movementCount: integer("movement_count"),
+    accountCount: integer("account_count"),
+    summary: jsonb("summary").$type<RefreshSummary>(),
+    /** Hebrew, meant for the screen. */
+    error: text("error"),
+  },
+  (table) => [
+    uniqueIndex("uq_pnl_refresh_running")
+      .on(table.companyId)
+      .where(sql`${table.status} = 'running'`),
+    index("idx_pnl_refresh_company_started").on(table.companyId, table.startedAt),
+    check("pnl_refresh_status_check", sql`${table.status} IN ('running', 'ok', 'failed')`),
+  ],
+);
+
+/** Hashavshevet's: ledger movements of sort codes 700-999, without year-end closing entries. */
+export const pnlMovement = pgTable(
+  "pnl_movement",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    refreshId: text("refresh_id")
+      .notNull()
+      .references(() => pnlRefresh.id, { onDelete: "cascade" }),
+    accountKey: text("account_key").notNull(),
+    /** YYYY-MM of the value date. */
+    month: text("month").notNull(),
+    valueDate: date("value_date").notNull(),
+    docDate: date("doc_date").notNull(),
+    docType: text("doc_type"),
+    reference1: text("reference1"),
+    reference2: text("reference2"),
+    details: text("details"),
+    /** Hashavshevet's sign: income positive, expense negative. */
+    amount: decimal("amount", { precision: 14, scale: 2 }).notNull(),
+  },
+  (table) => [
+    index("idx_pnl_movement_company_month").on(table.companyId, table.month),
+    index("idx_pnl_movement_company_account_month").on(table.companyId, table.accountKey, table.month),
+    check("pnl_movement_month_check", sql`${table.month} ~ '^\\d{4}-(0[1-9]|1[0-2])$'`),
+  ],
+);
+
+/** Reut's: her own name for an account, and a section of its own when its sort code's is wrong for it. */
+export const pnlAccountSetting = pgTable(
+  "pnl_account_setting",
+  {
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    accountKey: text("account_key").notNull(),
+    displayName: text("display_name"),
+    sectionId: text("section_id").references(() => pnlSection.id, { onDelete: "restrict" }),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [primaryKey({ name: "pnl_account_setting_pk", columns: [table.companyId, table.accountKey] })],
+);

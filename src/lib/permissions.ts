@@ -35,6 +35,21 @@ export function getEffectivePermissions(
   return {};
 }
 
+const NO_ACCESS: ModulePermission = { view: false, edit: false, create: false, delete: false, approve: false };
+
+/**
+ * One module's permission: what was saved for the user, else the role default.
+ * Custom permissions saved before a module existed say nothing about it, so
+ * unlike getEffectivePermissions a missing key here is not a refusal.
+ */
+export function resolveModulePermission(
+  role: UserRole | null | undefined,
+  customPermissions: UserPermissions | null | undefined,
+  module: SystemModule
+): ModulePermission {
+  return customPermissions?.[module] ?? (role ? DEFAULT_PERMISSIONS[role]?.[module] : undefined) ?? NO_ACCESS;
+}
+
 /**
  * Check if a user has a specific permission on a module
  */
@@ -213,6 +228,7 @@ export function getModuleLabel(module: SystemModule): string {
     email_templates: "Email Templates",
     management_companies: "Management Companies",
     clients: "Clients",
+    pnl: "Profit & Loss",
   };
   return labels[module];
 }

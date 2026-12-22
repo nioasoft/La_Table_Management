@@ -288,6 +288,13 @@
       "when": 1791880911000,
       "tag": "0077_debt_aging_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1791967311000,
+      "tag": "0078_pnl_report",
+      "breakpoints": true
     }
   ]
 }

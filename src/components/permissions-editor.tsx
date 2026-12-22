@@ -23,6 +23,7 @@ import {
   PERMISSION_ACTIONS,
   DEFAULT_PERMISSIONS,
 } from "@/db/schema";
+import { resolveModulePermission } from "@/lib/permissions";
 import { he } from "@/lib/translations/he";
 
 interface PermissionsEditorProps {
@@ -49,6 +50,7 @@ const MODULE_LABELS: Record<SystemModule, string> = {
   email_templates: t.modules.email_templates,
   management_companies: t.modules.management_companies,
   clients: t.modules.clients ?? "לקוחות",
+  pnl: t.modules.pnl,
 };
 
 const ACTION_LABELS: Record<PermissionAction, string> = {
@@ -91,7 +93,11 @@ export function PermissionsEditor({
         throw new Error(t.errors.loadFailed);
       }
       const data = await response.json();
-      const perms = data.permissions || getDefaultPermissions();
+      // Permissions saved before the P&L module existed follow the role default there (resolveModulePermission).
+      const perms: UserPermissions = {
+        ...(data.permissions || getDefaultPermissions()),
+        pnl: resolveModulePermission(userRole, data.permissions, "pnl"),
+      };
       setPermissions(perms);
       setOriginalPermissions(perms);
       setHasCustomPermissions(data.hasCustomPermissions);
