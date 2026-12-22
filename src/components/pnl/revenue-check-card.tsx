@@ -41,7 +41,7 @@ export function RevenueCheckCard({ month, check }: RevenueCheckCardProps) {
           <div key={d.name} className="col-span-2 grid grid-cols-subgrid">
             <dt>
               {pnlCopy.revenueDifference(d.name)}
-              {d.missing && <span className="text-muted-foreground"> {pnlCopy.revenueMissing[d.missing]}</span>}
+              {d.note && <span className="text-muted-foreground"> {pnlCopy.revenueNotes[d.note]}</span>}
             </dt>
             <Amount value={d.amount} />
           </div>
