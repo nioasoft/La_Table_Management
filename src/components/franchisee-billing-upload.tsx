@@ -162,7 +162,7 @@ export function FranchiseeBillingUpload({
       <div className="flex flex-col gap-4 xl:flex-row xl:items-end">
         <div className="min-w-0 flex-1 space-y-2">
           <Label htmlFor="franchisee-billing-file">
-            קובץ מחזור חודשי מטאבית
+            קובץ מחזור חודשי מטאביט
           </Label>
           <Input
             key={inputKey}
