@@ -6,11 +6,11 @@ import { Fragment, useState } from "react";
 import type { AccountCell, Cell, PnlReport, ReportAccount, ReportSection } from "@/lib/pnl/build-report";
 import { columnLabel } from "@/lib/pnl/columns";
 import { pnlCopy } from "@/lib/pnl/copy";
-import { formatAmount, formatShare } from "@/lib/pnl/format";
+import { formatAmount, formatShare, formatTarget } from "@/lib/pnl/format";
 import { cn } from "@/lib/utils";
 
 import { CellEditor } from "./cell-editor";
-import { MARK_STYLE, MarkLegend } from "./cell-mark";
+import { ABOVE_TARGET_STYLE, MARK_STYLE, MarkLegend } from "./cell-mark";
 import { MovementsPanel, type MovementsRow } from "./movements-panel";
 import { ReviewBar } from "./review-bar";
 
@@ -32,12 +32,14 @@ interface AmountCellsProps {
   reportMonth: string;
   className?: string;
   amountClassName?: (cell: Cell) => string | false;
+  /** Per column: the share is above the target. */
+  overTarget?: readonly boolean[];
   /** Makes every amount a button that opens its movements. */
   drill?: { rowId: string; name: string; open: OpenCell | null; onOpen: (cell: OpenCell | null) => void };
 }
 
 /** Numbers align to the start, which in RTL is the right: that is what puts units under units. */
-function AmountCells({ columns, cells, reportMonth, className, amountClassName, drill }: AmountCellsProps) {
+function AmountCells({ columns, cells, reportMonth, className, amountClassName, overTarget, drill }: AmountCellsProps) {
   return columns.map((column, i) => {
     const mark = cells[i].mark ?? null;
     const amount = column.hasData ? formatAmount(cells[i].amount) : "";
@@ -71,7 +73,9 @@ function AmountCells({ columns, cells, reportMonth, className, amountClassName, 
           )}
         </td>
         <td className={cn(LINE, "whitespace-nowrap pe-3 ps-2 py-1.5 text-start text-xs tabular-nums text-muted-foreground", tint, className)}>
-          <span dir="ltr">{column.hasData ? formatShare(cells[i].share) : ""}</span>
+          <span dir="ltr" className={cn(overTarget?.[i] && cn("rounded px-1 py-0.5 font-semibold", ABOVE_TARGET_STYLE))}>
+            {column.hasData ? formatShare(cells[i].share) : ""}
+          </span>
         </td>
       </Fragment>
     );
@@ -181,6 +185,9 @@ function SectionRows({ section, expanded, onToggle, ...shared }: SectionRowsProp
             <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground", !expanded && "rotate-90")} aria-hidden="true" />
             <span className={cn(isUnassigned && "text-destructive")}>{section.name}</span>
           </button>
+          {section.target != null && (
+            <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.target(formatTarget(section.target))}</p>
+          )}
           {isUnassigned && <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.unassignedHint}</p>}
         </th>
         <AmountCells
@@ -188,6 +195,7 @@ function SectionRows({ section, expanded, onToggle, ...shared }: SectionRowsProp
           cells={section.cells}
           reportMonth={report.month}
           className="bg-muted"
+          overTarget={section.overTarget}
           drill={{ rowId, name: section.name, open, onOpen }}
         />
       </tr>
@@ -236,10 +244,12 @@ export function ReportTable({ companyId, report, canEdit }: { companyId: string;
   return (
     <div className="space-y-3">
       <ReviewBar
+        companyId={companyId}
+        canEdit={canEdit}
         report={report}
         onPick={(sectionId, accountKey) => {
           setExpanded(sectionId, true);
-          setOpen({ rowId: `account:${accountKey}`, columnKey: report.month });
+          setOpen(accountKey === null ? null : { rowId: `account:${accountKey}`, columnKey: report.month });
         }}
       />
       <MarkLegend />

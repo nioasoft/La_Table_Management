@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { loadPnlSettings, saveAccountSetting, saveSortCodeSection } from "@/data-access/pnl";
+import { loadPnlSettings, saveAccountSetting, saveSectionTarget, saveSortCodeSection } from "@/data-access/pnl";
 import { fail, invalidBody } from "@/lib/hashavshevet/route-helpers";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { ok, withPnlCompany, type CompanyRouteContext } from "@/lib/pnl/route-helpers";
@@ -11,19 +11,23 @@ export async function GET(request: NextRequest, context: CompanyRouteContext): P
   return withPnlCompany(request, context, "view", "pnl.settings_failed", async ({ company }) => ok(await loadPnlSettings(company.id)));
 }
 
-/** Saves one sort code's section, or one account's setting. */
+/** Saves one sort code's section, one section's target, or one account's setting. */
 export async function PATCH(request: NextRequest, context: CompanyRouteContext): Promise<NextResponse> {
   return withPnlCompany(request, context, "edit", "pnl.settings_save_failed", async ({ company, userId, requestId }) => {
     const body = pnlSettingsPatchSchema.safeParse(await request.json().catch(() => undefined));
     if (!body.success) return invalidBody(body.error);
+    const patch = body.data;
+    const kind = "sortCode" in patch ? "sort_code" : "maxShare" in patch ? "target" : "account";
     const saved =
-      "sortCode" in body.data
-        ? await saveSortCodeSection(company.id, body.data, userId)
-        : await saveAccountSetting(company.id, body.data, userId);
+      "sortCode" in patch
+        ? await saveSortCodeSection(company.id, patch, userId)
+        : "maxShare" in patch
+          ? await saveSectionTarget(company.id, patch, userId)
+          : await saveAccountSetting(company.id, patch, userId);
     if (!saved) return fail(pnlCopy.settingNotFound, 404);
     console.info(
-      JSON.stringify({ event: "pnl.setting_saved", requestId, company: company.fileName, userId, kind: "sortCode" in body.data ? "sort_code" : "account" })
+      JSON.stringify({ event: "pnl.setting_saved", requestId, company: company.fileName, userId, kind })
     );
-    return ok(body.data);
+    return ok(patch);
   });
 }

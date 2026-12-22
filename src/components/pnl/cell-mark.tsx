@@ -7,11 +7,15 @@ type Mark = NonNullable<AccountCell["mark"]>;
 export const MARK_STYLE: Record<Mark, string> = {
   missing: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
   jump: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  problem: "bg-red-600 text-white dark:bg-red-700",
   manual: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
   checked: "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
 };
 
-const MARKS: readonly Mark[] = ["missing", "jump", "manual", "checked"];
+/** A section's share above its target: as loud as a missing expense. */
+export const ABOVE_TARGET_STYLE = MARK_STYLE.missing;
+
+const MARKS: readonly Mark[] = ["missing", "jump", "problem", "manual", "checked"];
 
 export function MarkTag({ mark, className }: { mark: Mark; className?: string }) {
   return (

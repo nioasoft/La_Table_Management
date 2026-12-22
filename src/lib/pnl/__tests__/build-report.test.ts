@@ -100,6 +100,28 @@ describe("buildReport", () => {
     ]);
   });
 
+  describe("a section's target", () => {
+    const withTarget = (target: number | null, over: Partial<ReportInput> = {}) => {
+      const report = buildReport(input({ sections: sections.map((s) => (s.id === "food" ? { ...s, target } : s)), ...over }));
+      const food = report.sections.find((s) => s.id === "food");
+      return { report, food, above: food?.overTarget[at(report, "2026-11")] };
+    };
+    const share = withTarget(null).food?.cells[at(withTarget(null).report, "2026-11")].share ?? 0;
+
+    it("marks a month above it, and not one exactly on it as shown", () => {
+      expect(share).toBeGreaterThan(0);
+      expect(withTarget(share - 0.01).above).toBe(true);
+      expect(withTarget(share).above).toBe(false);
+    });
+
+    it("marks nothing without a target, in last year's column, or in a month that has not ended", () => {
+      expect(withTarget(null).food?.overTarget.some(Boolean)).toBe(false);
+      const { report, food } = withTarget(0.001);
+      expect(food?.overTarget[report.columns.findIndex((c) => c.kind === "prevYear")]).toBe(false);
+      expect(withTarget(0.001, { flagUntil: "2026-10" }).above).toBe(false);
+    });
+  });
+
   it("adds up the suppliers' purchases before stock and transfers, whatever the sort order", () => {
     const base = input();
     const report = buildReport({
@@ -179,7 +201,7 @@ describe("buildReport", () => {
       ],
     });
     const last = report.sections.at(-1);
-    expect(last).toMatchObject({ id: "unassigned", kind: "unassigned", defaultOpen: true });
+    expect(last).toMatchObject({ id: "unassigned", kind: "unassigned", defaultOpen: false });
     expect(last?.accounts.map((a) => a.accountKey).sort()).toEqual(["חדש", "פחת"]);
     expect(report.totals.profit[at(report, "2026-11")].amount).toBe(600);
   });
@@ -230,7 +252,7 @@ describe("what Reut should look at", () => {
     return { report, cell: row?.cells[at(report, "2026-11")] };
   };
   const setting = (over: Partial<ReportInput["settings"][number]>) => [
-    { accountKey: "ניהול", month: "2026-11", manualAmount: null, checked: false, note: null, ledgerAmount: 0, ...over },
+    { accountKey: "ניהול", month: "2026-11", manualAmount: null, checked: false, problem: false, note: null, ledgerAmount: 0, ...over },
   ];
 
   it("marks an expense that came every month and did not come now, even when only this month is shown", () => {
@@ -286,6 +308,13 @@ describe("what Reut should look at", () => {
   it("goes back to the ledger once Hashavshevet's amount changed, and tells what was replaced", () => {
     const { cell } = rentCell({ amounts: every("ניהול", -55, [0]), settings: setting({ manualAmount: -60 }) });
     expect(cell).toMatchObject({ mark: null, amount: 55, replaced: 60 });
+  });
+
+  it("a flag marked not OK stays that way until the amount changes", () => {
+    const amounts = every("ניהול", -5000, [1, 2, 3]);
+    const settings = setting({ problem: true });
+    expect(rentCell({ amounts, settings }).cell?.mark).toBe("problem");
+    expect(rentCell({ amounts: [...amounts, ...every("ניהול", -5000, [0])], settings }).cell?.mark).toBeNull();
   });
 
   it("a checked flag turns grey, and opens again when the amount changes", () => {

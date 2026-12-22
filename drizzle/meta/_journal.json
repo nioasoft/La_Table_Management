@@ -302,6 +302,20 @@
       "when": 1797947700000,
       "tag": "0079_pnl_cell",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797951600000,
+      "tag": "0080_pnl_section_target",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797951700000,
+      "tag": "0081_pnl_cell_problem",
+      "breakpoints": true
     }
   ]
 }

@@ -1,47 +1,145 @@
 "use client";
 
-import type { PnlReport } from "@/lib/pnl/build-report";
+import { Check, X } from "lucide-react";
+import { toast } from "sonner";
+
+import type { AccountCell, PnlReport } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
+import { formatShare, formatTarget } from "@/lib/pnl/format";
 import { monthLabel } from "@/lib/pnl/months";
 import { cn } from "@/lib/utils";
+import { useSavePnlCell } from "@/queries/pnl";
 
-import { MARK_STYLE } from "./cell-mark";
+import { ABOVE_TARGET_STYLE, MARK_STYLE } from "./cell-mark";
+
+const CHIP = "cursor-pointer px-2 py-1 text-sm hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
 
 interface ReviewBarProps {
+  companyId: string;
+  canEdit: boolean;
   report: PnlReport;
-  onPick: (sectionId: string, accountKey: string) => void;
+  /** null = the section itself, not one of its accounts. */
+  onPick: (sectionId: string, accountKey: string | null) => void;
+}
+
+interface Item {
+  sectionId: string;
+  accountKey: string;
+  name: string;
+  cell: AccountCell;
+  mark: "missing" | "jump" | "problem";
+}
+
+interface ItemChipProps {
+  item: Item;
+  canEdit: boolean;
+  saving: boolean;
+  onPick: () => void;
+  onVerdict: (verdict: "ok" | "problem") => void;
+}
+
+/** One flag: its name opens the account, and beside it OK / not OK without leaving the list. */
+function ItemChip({ item, canEdit, saving, onPick, onVerdict }: ItemChipProps) {
+  const { name, mark } = item;
+  return (
+    <li className={cn("flex items-stretch overflow-hidden rounded-md", MARK_STYLE[mark])}>
+      <button type="button" onClick={onPick} className={CHIP}>
+        <bdi>{name}</bdi> <span className="font-medium">{pnlCopy.marks[mark]}</span>
+      </button>
+      {canEdit && (
+        <>
+          <button
+            type="button"
+            disabled={saving}
+            aria-label={pnlCopy.markOkOf(name)}
+            onClick={() => onVerdict("ok")}
+            className={cn(CHIP, "flex items-center gap-1 border-s border-current/25")}
+          >
+            <Check className="size-3.5" aria-hidden="true" />
+            {pnlCopy.markOk}
+          </button>
+          {mark !== "problem" && (
+            <button
+              type="button"
+              disabled={saving}
+              aria-label={pnlCopy.markProblemOf(name)}
+              onClick={() => onVerdict("problem")}
+              className={cn(CHIP, "flex items-center gap-1 border-s border-current/25")}
+            >
+              <X className="size-3.5" aria-hidden="true" />
+              {pnlCopy.markProblem}
+            </button>
+          )}
+        </>
+      )}
+    </li>
+  );
 }
 
 /** The report month's open flags in one place, also those inside folded sections. */
-export function ReviewBar({ report, onPick }: ReviewBarProps) {
+export function ReviewBar({ companyId, canEdit, report, onPick }: ReviewBarProps) {
+  const save = useSavePnlCell(companyId);
   const column = report.columns.findIndex((c) => c.key === report.month);
   const items = report.sections.flatMap((section) =>
-    section.accounts.flatMap((account) => {
-      const { mark } = account.cells[column];
-      return mark === "missing" || mark === "jump" ? [{ sectionId: section.id, account, mark }] : [];
+    section.accounts.flatMap(({ accountKey, name, cells }): Item[] => {
+      const cell = cells[column];
+      const { mark } = cell;
+      return mark === "missing" || mark === "jump" || mark === "problem" ? [{ sectionId: section.id, accountKey, name, cell, mark }] : [];
     })
   );
+  const above = report.sections.filter((s) => s.overTarget[column]);
+  const open = items.filter((i) => i.mark !== "problem");
+  const problems = items.filter((i) => i.mark === "problem");
   const month = monthLabel(report.month);
-  if (items.length === 0) return <p className="text-sm text-muted-foreground">{pnlCopy.nothingToReview(month)}</p>;
+
+  const chip = (item: Item) => (
+    <ItemChip
+      key={item.accountKey}
+      item={item}
+      canEdit={canEdit}
+      saving={save.isPending}
+      onPick={() => onPick(item.sectionId, item.accountKey)}
+      onVerdict={(verdict) =>
+        save.mutate(
+          {
+            accountKey: item.accountKey,
+            month: report.month,
+            manualAmount: null,
+            checked: verdict === "ok",
+            problem: verdict === "problem",
+            note: item.cell.note,
+          },
+          { onSuccess: () => toast.success(pnlCopy.saved), onError: (err) => toast.error(err.message) }
+        )
+      }
+    />
+  );
+
   return (
-    <div className="space-y-2">
-      <h2 className="text-sm font-medium">{pnlCopy.review(month, items.length)}</h2>
-      <ul className="flex flex-wrap gap-2">
-        {items.map(({ sectionId, account, mark }) => (
-          <li key={account.accountKey}>
-            <button
-              type="button"
-              onClick={() => onPick(sectionId, account.accountKey)}
-              className={cn(
-                "cursor-pointer rounded-md px-2 py-1 text-sm hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring",
-                MARK_STYLE[mark]
-              )}
-            >
-              <bdi>{account.name}</bdi> <span className="font-medium">{pnlCopy.marks[mark]}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+    <div className="space-y-3">
+      {above.length + open.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{pnlCopy.nothingToReview(month)}</p>
+      ) : (
+        <div className="space-y-2">
+          <h2 className="text-sm font-medium">{pnlCopy.review(month, above.length + open.length)}</h2>
+          <ul className="flex flex-wrap gap-2">
+            {above.map((section) => (
+              <li key={section.id}>
+                <button type="button" onClick={() => onPick(section.id, null)} className={cn(CHIP, "rounded-md font-medium", ABOVE_TARGET_STYLE)}>
+                  {pnlCopy.aboveTarget(section.name, formatShare(section.cells[column].share), pnlCopy.target(formatTarget(section.target ?? 0)))}
+                </button>
+              </li>
+            ))}
+            {open.map(chip)}
+          </ul>
+        </div>
+      )}
+      {problems.length > 0 && (
+        <div className="space-y-2">
+          <h2 className="text-sm font-medium">{pnlCopy.problems(problems.length)}</h2>
+          <ul className="flex flex-wrap gap-2">{problems.map(chip)}</ul>
+        </div>
+      )}
     </div>
   );
 }

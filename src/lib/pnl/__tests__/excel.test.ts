@@ -79,7 +79,7 @@ describe("reportWorkbook", () => {
     const manual = buildReport({
       month: "2026-01", view: EXPORT_VIEW, flagUntil: "2026-12", sections: [], sortCodeSections: new Map(), accounts: [],
       amounts: [{ accountKey: "x", month: "2026-01", amount: -10 }],
-      settings: [{ accountKey: "x", month: "2026-01", manualAmount: -20, checked: false, note: "לברר", ledgerAmount: -10 }],
+      settings: [{ accountKey: "x", month: "2026-01", manualAmount: -20, checked: false, problem: false, note: "לברר", ledgerAmount: -10 }],
     });
     const out = sheetOf(reportWorkbook(manual, "א")).rows;
     expect(out[2].at(-1)).toBe("הערות");

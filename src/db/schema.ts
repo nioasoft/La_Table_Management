@@ -4639,6 +4639,27 @@ export const pnlMovement = pgTable(
   ],
 );
 
+/** How much of the revenue a section may take in one company; above it the report marks the section. */
+export const pnlSectionTarget = pgTable(
+  "pnl_section_target",
+  {
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    sectionId: text("section_id")
+      .notNull()
+      .references(() => pnlSection.id, { onDelete: "cascade" }),
+    /** 0.31 = 31% of the revenue. */
+    maxShare: decimal("max_share", { precision: 5, scale: 4 }).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    primaryKey({ name: "pnl_section_target_pk", columns: [table.companyId, table.sectionId] }),
+    check("pnl_section_target_share_check", sql`${table.maxShare} > 0 AND ${table.maxShare} <= 1`),
+  ],
+);
+
 /** Reut's: her own name for an account, and a section of its own when its sort code's is wrong for it. */
 export const pnlAccountSetting = pgTable(
   "pnl_account_setting",
@@ -4672,6 +4693,8 @@ export const pnlCell = pgTable(
     manualAmount: decimal("manual_amount", { precision: 14, scale: 2 }),
     /** She looked at the flag and it is fine. */
     checked: boolean("checked").default(false).notNull(),
+    /** She looked at the flag and it needs handling. */
+    problem: boolean("problem").default(false).notNull(),
     note: text("note"),
     /** The ledger's amount when this was saved. */
     ledgerAmount: decimal("ledger_amount", { precision: 14, scale: 2 }).notNull(),

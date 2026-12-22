@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
     loadPnlSettings: vi.fn(),
     saveSortCodeSection: vi.fn(),
     saveAccountSetting: vi.fn(),
+    saveSectionTarget: vi.fn(),
     saveCell: vi.fn(),
   },
   refreshCompany: vi.fn(),
@@ -67,6 +68,7 @@ beforeEach(() => {
   h.data.loadPnlSettings.mockResolvedValue({ sections: [], sortCodes: [], accounts: [] });
   h.data.saveSortCodeSection.mockResolvedValue(true);
   h.data.saveAccountSetting.mockResolvedValue(true);
+  h.data.saveSectionTarget.mockResolvedValue(true);
   h.data.saveCell.mockResolvedValue(true);
   h.refreshCompany.mockResolvedValue({ kind: "ok", movements: 1, accounts: 1, summary: {} });
 });
@@ -239,7 +241,13 @@ describe("cells", () => {
 
   it("saves a manual amount for this company, by this user", async () => {
     expect((await call(cellBody)).status).toBe(200);
-    expect(h.data.saveCell).toHaveBeenCalledWith("c-1", { ...cellBody, note: "מים בממוצע" }, "u-1");
+    expect(h.data.saveCell).toHaveBeenCalledWith("c-1", { ...cellBody, problem: false, note: "מים בממוצע" }, "u-1");
+  });
+
+  it("marks an amount not OK, but never OK and not OK at once", async () => {
+    const body = { ...cellBody, manualAmount: null };
+    expect((await putCell(send("PUT", "/companies/c-1/cells", { ...body, problem: true }), ctx())).status).toBe(200);
+    expect((await putCell(send("PUT", "/companies/c-1/cells", { ...body, checked: true, problem: true }), ctx())).status).toBe(400);
   });
 
   it("404 for another company or an unknown account", async () => {
@@ -273,6 +281,20 @@ describe("settings", () => {
       { accountKey: "ניהול", displayName: "דמי ניהול", sectionId: null },
       { accountKey: "ניהול", displayName: null, sectionId: "rent" },
     ]);
+  });
+
+  it("sets a section's target, and null removes it", async () => {
+    expect((await patch({ sectionId: "food", maxShare: 0.31 })).status).toBe(200);
+    expect((await patch({ sectionId: "food", maxShare: null })).status).toBe(200);
+    expect(h.data.saveSectionTarget.mock.calls).toEqual([
+      ["c-1", { sectionId: "food", maxShare: 0.31 }, "u-1"],
+      ["c-1", { sectionId: "food", maxShare: null }, "u-1"],
+    ]);
+  });
+
+  it.each([0, 31, -0.1, "0.31"])("rejects a target of %o", async (maxShare) => {
+    expect((await patch({ sectionId: "food", maxShare })).status).toBe(400);
+    expect(h.data.saveSectionTarget).not.toHaveBeenCalled();
   });
 
   it("404 for an account or section that does not exist", async () => {
