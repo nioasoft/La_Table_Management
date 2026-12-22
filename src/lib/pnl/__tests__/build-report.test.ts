@@ -54,6 +54,8 @@ const sections: ReportInput["sections"] = [
 const input = (over: Partial<ReportInput> = {}): ReportInput => ({
   month: "2026-11",
   view: DEFAULT_VIEW,
+  flagUntil: "2026-11",
+  settings: [],
   sections,
   sortCodeSections: new Map([[700, "revenue"], [710, "food"], [711, "food"], [730, "rent"], [900, "finance"]]),
   accounts: [
@@ -116,7 +118,7 @@ describe("buildReport", () => {
     const revenue = buildReport(input()).sections[0];
     const report = buildReport(input());
     const second = revenue.accounts.find((x) => x.accountKey === "הכנסותנ");
-    expect(second?.cells[at(report, "2026-10")]).toEqual({ amount: 0, share: null });
+    expect(second?.cells[at(report, "2026-10")]).toMatchObject({ amount: 0, share: null });
   });
 
   it("has no share when the column has no revenue", () => {
@@ -195,5 +197,66 @@ describe("buildReport", () => {
     const sum = base.amounts.filter((a) => a.month === "2026-11").reduce((s, a) => s + a.amount, 0);
     const report = buildReport(base);
     expect(report.totals.profit[at(report, "2026-11")].amount).toBe(sum);
+  });
+});
+
+describe("what Reut should look at", () => {
+  const back = (n: number) => addMonths("2026-11", -n);
+  const every = (accountKey: string, amount: number, months: number[]) => months.map((n) => ({ accountKey, month: back(n), amount }));
+  const revenue = every("הכנסות", 1000, [0, 1, 2, 3, 4]);
+  const rentCell = (over: Partial<ReportInput>) => {
+    const report = buildReport(input({ ...over, amounts: [...revenue, ...(over.amounts ?? [])] }));
+    const row = report.sections.find((s) => s.id === "rent")?.accounts[0];
+    return { report, cell: row?.cells[at(report, "2026-11")] };
+  };
+  const setting = (over: Partial<ReportInput["settings"][number]>) => [
+    { accountKey: "ניהול", month: "2026-11", manualAmount: null, checked: false, note: null, ledgerAmount: 0, ...over },
+  ];
+
+  it("marks an expense that came every month and did not come now, even when only this month is shown", () => {
+    const view = { span: "1", lastYear: false, ytd: false } as const;
+    const { cell } = rentCell({ view, amounts: every("ניהול", -5000, [1, 2, 3]) });
+    expect(cell).toMatchObject({ mark: "missing", amount: 0, ledger: 0 });
+  });
+
+  it("keeps marking it in the months after", () => {
+    expect(rentCell({ amounts: every("ניהול", -5000, [3, 4, 5, 6, 7, 8, 9, 10]) }).cell?.mark).toBe("missing");
+  });
+
+  it("leaves an account that comes every second month alone", () => {
+    expect(rentCell({ amounts: every("ניהול", -5000, [1, 3, 5, 7, 9, 11]) }).cell?.mark).toBeNull();
+  });
+
+  it("marks nothing in a month that has not ended, or that nobody posted to", () => {
+    expect(rentCell({ flagUntil: "2026-10", amounts: every("ניהול", -5000, [1, 2, 3]) }).cell?.mark).toBeNull();
+    const report = buildReport(input({ amounts: every("ניהול", -5000, [1, 2, 3]) }));
+    expect(report.sections[0].accounts[0].cells[at(report, "2026-11")].mark).toBeNull();
+  });
+
+  it("marks an amount far from the last three months, not a small one", () => {
+    const usual = every("ניהול", -5000, [1, 2, 3]);
+    expect(rentCell({ amounts: [...usual, ...every("ניהול", -12000, [0])] }).cell?.mark).toBe("jump");
+    expect(rentCell({ amounts: [...usual, ...every("ניהול", -6500, [0])] }).cell?.mark).toBeNull();
+    expect(rentCell({ amounts: [...every("ניהול", -100, [1, 2, 3]), ...every("ניהול", -900, [0])] }).cell?.mark).toBeNull();
+  });
+
+  it("shows a manual amount in the row, the section, the profit and the year so far", () => {
+    const { report, cell } = rentCell({ amounts: every("ניהול", -50, [1, 2, 3]), settings: setting({ manualAmount: -60, note: "מחכה לחשבונית" }) });
+    expect(cell).toMatchObject({ mark: "manual", amount: 60, ledger: 0, note: "מחכה לחשבונית", replaced: null });
+    expect(report.totals.profit[at(report, "2026-11")].amount).toBe(940);
+    expect(report.totals.expenses[at(report, "ytd")].amount).toBe(210);
+  });
+
+  it("goes back to the ledger once Hashavshevet's amount changed, and tells what was replaced", () => {
+    const { cell } = rentCell({ amounts: every("ניהול", -55, [0]), settings: setting({ manualAmount: -60 }) });
+    expect(cell).toMatchObject({ mark: null, amount: 55, replaced: 60 });
+  });
+
+  it("a checked flag turns grey, and opens again when the amount changes", () => {
+    const amounts = every("ניהול", -5000, [1, 2, 3]);
+    expect(rentCell({ amounts, settings: setting({ checked: true }) }).cell?.mark).toBe("checked");
+    expect(
+      rentCell({ amounts: [...amounts, ...every("ניהול", -20000, [0])], settings: setting({ checked: true }) }).cell?.mark
+    ).toBe("jump");
   });
 });

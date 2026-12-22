@@ -18,17 +18,22 @@ const HEADER_ROWS = 3;
 interface SheetRow {
   label: string;
   cells: readonly Cell[];
+  notes?: string;
   /** An account under its section: grouped, and hidden when the section is folded. */
   nested?: { hidden: boolean };
 }
 
-const sectionRows = (section: ReportSection): SheetRow[] => [
+/** Which months hold a number of Reut's. Her own notes stay on the screen: this file goes to the owners. */
+const manualMonths = (report: PnlReport, cells: ReportSection["accounts"][number]["cells"]): string =>
+  report.columns.flatMap((c, i) => (cells[i].mark === "manual" ? [pnlCopy.manualIn(monthLabel(c.months[0]))] : [])).join(", ");
+
+const sectionRows = (report: PnlReport, section: ReportSection): SheetRow[] => [
   { label: section.name, cells: section.cells },
-  ...section.accounts.map((a) => ({ label: a.name, cells: a.cells, nested: { hidden: !section.defaultOpen } })),
+  ...section.accounts.map((a) => ({ label: a.name, cells: a.cells, notes: manualMonths(report, a.cells), nested: { hidden: !section.defaultOpen } })),
 ];
 
 const bodyRows = (report: PnlReport): SheetRow[] => [
-  ...report.sections.flatMap(sectionRows),
+  ...report.sections.flatMap((s) => sectionRows(report, s)),
   { label: pnlCopy.totalRevenue, cells: report.totals.revenue },
   { label: pnlCopy.totalExpenses, cells: report.totals.expenses },
   { label: pnlCopy.profit, cells: report.totals.profit },
@@ -44,10 +49,11 @@ function sheetTitle(report: PnlReport, companyName: string): string {
 
 export function reportWorkbook(report: PnlReport, companyName: string): Uint8Array {
   const rows = bodyRows(report);
+  const hasNotes = rows.some((row) => row.notes);
   const sheet = XLSX.utils.aoa_to_sheet([
     [sheetTitle(report, companyName)],
     [],
-    [pnlCopy.lineColumn, ...report.columns.flatMap((c) => [columnLabel(c), "%"])],
+    [pnlCopy.lineColumn, ...report.columns.flatMap((c) => [columnLabel(c), "%"]), ...(hasNotes ? [pnlCopy.notesColumn] : [])],
     // A text cell, never a formula: the label is whatever the account is called in Hashavshevet.
     ...rows.map((row) => [
       { t: "s", v: row.label } satisfies XLSX.CellObject,
@@ -55,10 +61,11 @@ export function reportWorkbook(report: PnlReport, companyName: string): Uint8Arr
         numberCell(c.amount, AMOUNT_FORMAT),
         c.share === null ? null : numberCell(c.share, PERCENT_FORMAT),
       ]),
+      ...(row.notes ? [{ t: "s", v: row.notes } satisfies XLSX.CellObject] : []),
     ]),
   ]);
 
-  sheet["!cols"] = [{ wch: 34 }, ...report.columns.flatMap(() => [{ wch: 14 }, { wch: 8 }])];
+  sheet["!cols"] = [{ wch: 34 }, ...report.columns.flatMap(() => [{ wch: 14 }, { wch: 8 }]), ...(hasNotes ? [{ wch: 40 }] : [])];
   sheet["!rows"] = [
     ...Array.from({ length: HEADER_ROWS }, () => ({})),
     ...rows.map((row) => (row.nested ? { level: 1, hidden: row.nested.hidden } : {})),

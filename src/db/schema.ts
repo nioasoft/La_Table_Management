@@ -4654,3 +4654,32 @@ export const pnlAccountSetting = pgTable(
   },
   (table) => [primaryKey({ name: "pnl_account_setting_pk", columns: [table.companyId, table.accountKey] })],
 );
+
+/**
+ * Reut's: her layer on one amount (account x month). It holds while the ledger
+ * amount is still the one she saw; once Hashavshevet's changes, the ledger wins
+ * and the row stays as a record.
+ */
+export const pnlCell = pgTable(
+  "pnl_cell",
+  {
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    accountKey: text("account_key").notNull(),
+    month: text("month").notNull(),
+    /** Hashavshevet's sign, like the movements. null = no manual amount. */
+    manualAmount: decimal("manual_amount", { precision: 14, scale: 2 }),
+    /** She looked at the flag and it is fine. */
+    checked: boolean("checked").default(false).notNull(),
+    note: text("note"),
+    /** The ledger's amount when this was saved. */
+    ledgerAmount: decimal("ledger_amount", { precision: 14, scale: 2 }).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    primaryKey({ name: "pnl_cell_pk", columns: [table.companyId, table.accountKey, table.month] }),
+    check("pnl_cell_month_check", sql`${table.month} ~ '^\\d{4}-(0[1-9]|1[0-2])$'`),
+  ],
+);

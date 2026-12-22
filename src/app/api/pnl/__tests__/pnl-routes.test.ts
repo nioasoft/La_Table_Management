@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
     loadPnlSettings: vi.fn(),
     saveSortCodeSection: vi.fn(),
     saveAccountSetting: vi.fn(),
+    saveCell: vi.fn(),
   },
   refreshCompany: vi.fn(),
 }));
@@ -33,12 +34,14 @@ vi.mock("@/data-access/pnl", () => h.data);
 vi.mock("@/lib/pnl/refresh", () => ({ refreshCompany: h.refreshCompany }));
 
 import { GET as getAccess } from "@/app/api/pnl/access/route";
+import { PUT as putCell } from "@/app/api/pnl/companies/[id]/cells/route";
 import { GET as exportReport } from "@/app/api/pnl/companies/[id]/export/route";
 import { GET as getMovements } from "@/app/api/pnl/companies/[id]/movements/route";
 import { POST as postRefresh } from "@/app/api/pnl/companies/[id]/refresh/route";
 import { GET as getReport } from "@/app/api/pnl/companies/[id]/report/route";
 import { PATCH as patchSettings, GET as getSettings } from "@/app/api/pnl/companies/[id]/settings/route";
 import { GET as listCompanies } from "@/app/api/pnl/companies/route";
+import { addMonths } from "@/lib/pnl/months";
 
 const ctx = (id = "c-1") => ({ params: Promise.resolve({ id }) });
 const get = (path: string) => new NextRequest(`http://localhost/api/pnl${path}`);
@@ -51,6 +54,7 @@ const source = {
   sortCodeSections: new Map([[700, "revenue"]]),
   accounts: [{ accountKey: "הכנסות", name: "הכנסות", displayName: null, sortCode: 700, sectionId: null }],
   amounts: [{ accountKey: "הכנסות", month: "2026-11", amount: 1000 }],
+  settings: [],
 };
 
 beforeEach(() => {
@@ -63,6 +67,7 @@ beforeEach(() => {
   h.data.loadPnlSettings.mockResolvedValue({ sections: [], sortCodes: [], accounts: [] });
   h.data.saveSortCodeSection.mockResolvedValue(true);
   h.data.saveAccountSetting.mockResolvedValue(true);
+  h.data.saveCell.mockResolvedValue(true);
   h.refreshCompany.mockResolvedValue({ kind: "ok", movements: 1, accounts: 1, summary: {} });
 });
 
@@ -72,9 +77,11 @@ const reads: Array<[string, (id?: string) => Promise<Response>]> = [
   ["export", (id) => exportReport(get("/companies/x/export?month=2026-11"), ctx(id))],
   ["settings", (id) => getSettings(get("/companies/x/settings"), ctx(id))],
 ];
+const cellBody = { accountKey: "ניהול", month: "2026-11", manualAmount: -3500, checked: false, note: " מים בממוצע " };
 const writes: Array<[string, (id?: string) => Promise<Response>]> = [
   ["refresh", (id) => postRefresh(send("POST", "/companies/x/refresh", { month: "2026-11" }), ctx(id))],
   ["sort code", (id) => patchSettings(send("PATCH", "/companies/x/settings", { sortCode: 745, sectionId: "rent" }), ctx(id))],
+  ["cell", (id) => putCell(send("PUT", "/companies/x/cells", cellBody), ctx(id))],
 ];
 const noDataTouched = () => {
   for (const [name, fn] of Object.entries(h.data)) if (vi.isMockFunction(fn)) expect(fn, name).not.toHaveBeenCalled();
@@ -146,8 +153,9 @@ describe("report", () => {
     expect(res.status).toBe(200);
     expect((await json(res)).data).toMatchObject({ month: "2026-11", view: { span: "4", lastYear: true, ytd: true } });
     const months = h.data.loadReportSource.mock.calls[0][1] as string[];
-    expect(months).toHaveLength(12);
-    expect(new Set(months)).toEqual(new Set(["2025-11", ...Array.from({ length: 11 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`)]));
+    // Four months, the year before each of them, and nothing else.
+    expect(months).toHaveLength(16);
+    expect([...months].sort()).toEqual(Array.from({ length: 16 }, (_, i) => addMonths("2025-08", i)));
   });
 
   it.each(["", "?month=2026-13", "?month=11/2026", "?month=2026-11&span=5", "?month=2026-11&ytd=yes"])("rejects %s", async (query) => {
@@ -224,6 +232,30 @@ describe("refresh", () => {
     expect((await call({ month: "2026" })).status).toBe(400);
     expect(h.refreshCompany).not.toHaveBeenCalled();
   });
+});
+
+describe("cells", () => {
+  const call = (body: unknown, id?: string) => putCell(send("PUT", "/companies/c-1/cells", body), ctx(id));
+
+  it("saves a manual amount for this company, by this user", async () => {
+    expect((await call(cellBody)).status).toBe(200);
+    expect(h.data.saveCell).toHaveBeenCalledWith("c-1", { ...cellBody, note: "מים בממוצע" }, "u-1");
+  });
+
+  it("404 for another company or an unknown account", async () => {
+    expect((await call(cellBody, "other")).status).toBe(404);
+    expect(h.data.saveCell).not.toHaveBeenCalled();
+    h.data.saveCell.mockResolvedValue(false);
+    expect((await call(cellBody)).status).toBe(404);
+  });
+
+  it.each([{ manualAmount: "3500" }, { manualAmount: 1e12 }, { month: "2026-13" }, { note: "א".repeat(301) }, { ledgerAmount: 5 }])(
+    "rejects %o",
+    async (over) => {
+      expect((await call({ ...cellBody, ...over })).status).toBe(400);
+      expect(h.data.saveCell).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe("settings", () => {

@@ -1,3 +1,4 @@
+import { flagOf, historyOf, type CellFlag } from "./flags";
 import { reportColumns, type ColumnSpec, type ReportView } from "./months";
 
 /**
@@ -34,7 +35,21 @@ export interface MonthlyAmount {
   amount: number;
 }
 
+/** Reut's layer on one amount. Amounts are in Hashavshevet's sign. */
+export interface CellSetting {
+  accountKey: string;
+  month: string;
+  manualAmount: number | null;
+  checked: boolean;
+  note: string | null;
+  /** The ledger's amount when she saved it. */
+  ledgerAmount: number;
+}
+
 export interface ReportInput {
+  /** The last month that ended: later months are still being posted, so nothing is missing in them yet. */
+  flagUntil: string;
+  settings: readonly CellSetting[];
   month: string;
   view: ReportView;
   sections: readonly SectionInfo[];
@@ -49,13 +64,24 @@ export interface Cell {
   share: number | null;
 }
 
+/** A month's amount of one account, with what Reut should know about it. Amounts are in the shown sign. */
+export interface AccountCell extends Cell {
+  /** Red, yellow, blue, grey on the screen. */
+  mark: CellFlag | "manual" | "checked" | null;
+  /** What Hashavshevet says. */
+  ledger: number;
+  note: string | null;
+  /** A manual amount the ledger has since replaced. */
+  replaced: number | null;
+}
+
 export interface ReportAccount {
   accountKey: string;
   name: string;
   /** Hashavshevet's name, only when the shown one differs. */
   originalName: string | null;
   sortCode: number | null;
-  cells: Cell[];
+  cells: AccountCell[];
 }
 
 export interface ReportSection extends Omit<SectionInfo, "position"> {
@@ -99,51 +125,104 @@ export function sectionResolver({ sections, sortCodeSections }: SectionSource) {
   };
 }
 
-/** accountKey → agorot per column. */
-function columnAmounts(amounts: readonly MonthlyAmount[], columns: readonly ColumnSpec[]): Map<string, number[]> {
-  const byAccount = new Map<string, number[]>();
-  for (const { accountKey, month, amount } of amounts) {
-    columns.forEach((column, i) => {
-      if (!column.months.includes(month)) return;
-      const row = byAccount.get(accountKey) ?? columns.map(() => 0);
-      row[i] += toAgorot(amount);
-      byAccount.set(accountKey, row);
-    });
+const cellId = (accountKey: string, month: string): string => `${month} ${accountKey}`;
+
+/** The ledger with Reut's manual amounts in place, wherever the ledger is still what she saw. */
+class Amounts {
+  private readonly ledger = new Map<string, number>();
+  private readonly settings: Map<string, CellSetting>;
+
+  constructor({ amounts, settings }: Pick<ReportInput, "amounts" | "settings">) {
+    this.settings = new Map(settings.map((s) => [cellId(s.accountKey, s.month), s]));
+    for (const a of amounts) {
+      const id = cellId(a.accountKey, a.month);
+      this.ledger.set(id, (this.ledger.get(id) ?? 0) + toAgorot(a.amount));
+    }
   }
-  return byAccount;
+
+  ledgerOf = (accountKey: string, month: string): number => this.ledger.get(cellId(accountKey, month)) ?? 0;
+
+  settingOf(accountKey: string, month: string): (CellSetting & { current: boolean }) | null {
+    const setting = this.settings.get(cellId(accountKey, month));
+    return setting ? { ...setting, current: toAgorot(setting.ledgerAmount) === this.ledgerOf(accountKey, month) } : null;
+  }
+
+  shown(accountKey: string, month: string): number {
+    const setting = this.settingOf(accountKey, month);
+    return setting?.current && setting.manualAmount !== null ? toAgorot(setting.manualAmount) : this.ledgerOf(accountKey, month);
+  }
 }
 
 const bySortCodeThenName = (a: ReportAccount, b: ReportAccount): number =>
   (a.sortCode ?? Infinity) - (b.sortCode ?? Infinity) || a.name.localeCompare(b.name, "he");
 
-export function buildReport(input: ReportInput): PnlReport {
-  const columns = reportColumns(input.month, input.view);
-  const amounts = columnAmounts(input.amounts, columns);
+interface Row {
+  accountKey: string;
+  info: AccountInfo | undefined;
+  section: SectionInfo;
+  /** Agorot per column, in Hashavshevet's sign. */
+  amounts: number[];
+  marks: Array<Pick<AccountCell, "mark" | "note"> & { ledger: number; replaced: number | null }>;
+}
+
+function markOf(input: ReportInput, amounts: Amounts, row: Pick<Row, "accountKey" | "section">, month: string): Row["marks"][number] {
+  const { accountKey, section } = row;
+  const ledger = amounts.ledgerOf(accountKey, month);
+  const setting = amounts.settingOf(accountKey, month);
+  const manual = setting?.manualAmount ?? null;
+  const own = { ledger, note: setting?.note ?? null, replaced: manual !== null && !setting?.current ? toAgorot(manual) : null };
+  if (manual !== null && setting?.current) return { ...own, mark: "manual" };
+  // Year-end entries are irregular by nature.
+  if (month > input.flagUntil || section.kind === "finance") return { ...own, mark: null };
+  const history = historyOf(month).map((m) => amounts.shown(accountKey, m));
+  const flag = flagOf(ledger, history, { jump: section.kind === "expense" });
+  return { ...own, mark: flag && setting?.checked && setting.current ? "checked" : flag };
+}
+
+const NO_MARK = { mark: null, note: null, replaced: null } as const;
+
+function reportRows(input: ReportInput, columns: readonly ColumnSpec[]): { rows: Row[]; hasData: boolean[] } {
+  const amounts = new Amounts(input);
   const infoOf = new Map(input.accounts.map((a) => [a.accountKey, a]));
   const sectionOf = sectionResolver(input);
+  const keys = [...new Set([...input.amounts, ...input.settings].map((a) => a.accountKey))];
+  const sums = new Map(
+    keys.map((key) => [key, columns.map((c) => c.months.reduce((sum, month) => sum + amounts.shown(key, month), 0))])
+  );
+  const hasData = columns.map((_, i) => [...sums.values()].some((row) => row[i] !== 0));
+  const rows = keys.map((accountKey): Row => {
+    const info = infoOf.get(accountKey);
+    const row = { accountKey, info, section: sectionOf(info), amounts: sums.get(accountKey) ?? [] };
+    return {
+      ...row,
+      // A month nobody posted to is not a month with everything missing.
+      marks: columns.map((c, i) =>
+        c.kind === "month" && hasData[i] ? markOf(input, amounts, row, c.months[0]) : { ...NO_MARK, ledger: row.amounts[i] }
+      ),
+    };
+  });
+  // An expected account with nothing in any shown month still has its row: that is the whole point.
+  return { rows: rows.filter((r) => r.amounts.some((a) => a !== 0) || r.marks.some((m) => m.mark || m.note)), hasData };
+}
 
-  const rows = [...amounts.entries()]
-    .filter(([, row]) => row.some((a) => a !== 0))
-    .map(([accountKey, row]) => {
-      const info = infoOf.get(accountKey);
-      return { accountKey, info, row, section: sectionOf(info) };
-    });
+export function buildReport(input: ReportInput): PnlReport {
+  const columns = reportColumns(input.month, input.view);
+  const { rows, hasData } = reportRows(input, columns);
 
   const width = columns.length;
-  const revenue = addColumns(rows.filter((r) => r.section.kind === "revenue").map((r) => r.row), width);
-  const profit = addColumns(rows.map((r) => r.row), width);
+  const revenue = addColumns(rows.filter((r) => r.section.kind === "revenue").map((r) => r.amounts), width);
+  const profit = addColumns(rows.map((r) => r.amounts), width);
   const cells = (row: readonly number[], sign: 1 | -1): Cell[] =>
     row.map((agorot, i) => ({
       amount: toShekels(sign * agorot),
       share: revenue[i] === 0 || agorot === 0 ? null : (sign * agorot) / revenue[i],
     }));
-  const signOf = (section: SectionInfo): 1 | -1 => (section.kind === "revenue" ? 1 : -1);
 
   const used = [...new Set(rows.map((r) => r.section))].sort((a, b) => a.position - b.position);
   const sections = used.map(({ position: _position, ...section }): ReportSection => {
     const own = rows.filter((r) => r.section.id === section.id);
-    const sign = signOf({ ...section, position: 0 });
-    const accounts = own.map(({ accountKey, info, row }): ReportAccount => {
+    const sign = section.kind === "revenue" ? 1 : -1;
+    const accounts = own.map(({ accountKey, info, amounts, marks }): ReportAccount => {
       const original = info?.name ?? accountKey;
       const name = info?.displayName ?? original;
       return {
@@ -151,16 +230,21 @@ export function buildReport(input: ReportInput): PnlReport {
         name,
         originalName: name === original ? null : original,
         sortCode: info?.sortCode ?? null,
-        cells: cells(row, sign),
+        cells: cells(amounts, sign).map((cell, i) => ({
+          ...cell,
+          ...marks[i],
+          ledger: toShekels(sign * marks[i].ledger),
+          replaced: marks[i].replaced === null ? null : toShekels(sign * marks[i].replaced),
+        })),
       };
     });
-    return { ...section, cells: cells(addColumns(own.map((r) => r.row), width), sign), accounts: accounts.sort(bySortCodeThenName) };
+    return { ...section, cells: cells(addColumns(own.map((r) => r.amounts), width), sign), accounts: accounts.sort(bySortCodeThenName) };
   });
 
   return {
     month: input.month,
     view: input.view,
-    columns: columns.map((c, i) => ({ ...c, hasData: rows.some((r) => r.row[i] !== 0) })),
+    columns: columns.map((c, i) => ({ ...c, hasData: hasData[i] })),
     sections,
     totals: {
       revenue: cells(revenue, 1),

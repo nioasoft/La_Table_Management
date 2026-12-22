@@ -6,6 +6,7 @@ import {
   hashavshevetReport,
   pnlAccount,
   pnlAccountSetting,
+  pnlCell,
   pnlMovement,
   pnlRefresh,
   pnlSection,
@@ -14,7 +15,7 @@ import {
 import { sectionResolver, type ReportInput, type SectionInfo } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
 import type { PnlCompany, PnlRefreshStore, RefreshSummary } from "@/lib/pnl/refresh";
-import type { PnlAccountSetting, PnlSortCodeSection } from "@/schemas/pnl";
+import type { PnlAccountSetting, PnlCellSetting, PnlSortCodeSection } from "@/schemas/pnl";
 
 /**
  * Persistence of the P&L report. Callers check the P&L permission; every query is scoped to one company.
@@ -200,8 +201,8 @@ const listSortCodeSections = (companyId: string) =>
     .orderBy(asc(pnlSortCodeMap.sortCode));
 
 /** Everything the report engine needs, for the given months only. */
-export async function loadReportSource(companyId: string, months: string[]): Promise<Omit<ReportInput, "month" | "view">> {
-  const [sections, codes, accounts, amounts] = await Promise.all([
+export async function loadReportSource(companyId: string, months: string[]): Promise<Omit<ReportInput, "month" | "view" | "flagUntil">> {
+  const [sections, codes, accounts, amounts, settings] = await Promise.all([
     listSections(),
     listSortCodeSections(companyId),
     listAccounts(companyId),
@@ -214,12 +215,24 @@ export async function loadReportSource(companyId: string, months: string[]): Pro
       .from(pnlMovement)
       .where(and(eq(pnlMovement.companyId, companyId), inArray(pnlMovement.month, months)))
       .groupBy(pnlMovement.accountKey, pnlMovement.month),
+    database
+      .select()
+      .from(pnlCell)
+      .where(and(eq(pnlCell.companyId, companyId), inArray(pnlCell.month, months))),
   ]);
   return {
     sections,
     sortCodeSections: new Map(codes.map((c) => [c.sortCode, c.sectionId])),
     accounts,
     amounts: amounts.map((a) => ({ ...a, amount: Number(a.amount) })),
+    settings: settings.map(({ accountKey, month, manualAmount, checked, note, ledgerAmount }) => ({
+      accountKey,
+      month,
+      checked,
+      note,
+      manualAmount: manualAmount === null ? null : Number(manualAmount),
+      ledgerAmount: Number(ledgerAmount),
+    })),
   };
 }
 
@@ -304,15 +317,44 @@ export async function saveSortCodeSection(companyId: string, setting: PnlSortCod
   return true;
 }
 
-/** false = the company has no such account, or no such section. */
-export async function saveAccountSetting(companyId: string, setting: PnlAccountSetting, userId: string): Promise<boolean> {
-  const { accountKey, displayName, sectionId } = setting;
-  const [account] = await database
+async function accountExists(companyId: string, accountKey: string): Promise<boolean> {
+  const rows = await database
     .select({ accountKey: pnlAccount.accountKey })
     .from(pnlAccount)
     .where(and(eq(pnlAccount.companyId, companyId), eq(pnlAccount.accountKey, accountKey)))
     .limit(1);
-  if (!account || (sectionId !== null && !(await sectionExists(sectionId)))) return false;
+  return rows.length > 0;
+}
+
+/**
+ * Saves Reut's layer on one amount, tied to what the ledger says right now.
+ * Nothing left in it removes the row. false = the company has no such account.
+ */
+export async function saveCell(companyId: string, setting: PnlCellSetting, userId: string): Promise<boolean> {
+  const { accountKey, month, manualAmount, checked, note } = setting;
+  if (!(await accountExists(companyId, accountKey))) return false;
+  if (manualAmount === null && !checked && note === null) {
+    await database
+      .delete(pnlCell)
+      .where(and(eq(pnlCell.companyId, companyId), eq(pnlCell.accountKey, accountKey), eq(pnlCell.month, month)));
+    return true;
+  }
+  const [{ ledgerAmount }] = await database
+    .select({ ledgerAmount: sql<string>`coalesce(sum(${pnlMovement.amount}), 0)` })
+    .from(pnlMovement)
+    .where(and(eq(pnlMovement.companyId, companyId), eq(pnlMovement.accountKey, accountKey), eq(pnlMovement.month, month)));
+  const values = { manualAmount: manualAmount?.toFixed(2) ?? null, checked, note, ledgerAmount, updatedBy: userId, updatedAt: new Date() };
+  await database
+    .insert(pnlCell)
+    .values({ companyId, accountKey, month, ...values })
+    .onConflictDoUpdate({ target: [pnlCell.companyId, pnlCell.accountKey, pnlCell.month], set: values });
+  return true;
+}
+
+/** false = the company has no such account, or no such section. */
+export async function saveAccountSetting(companyId: string, setting: PnlAccountSetting, userId: string): Promise<boolean> {
+  const { accountKey, displayName, sectionId } = setting;
+  if (!(await accountExists(companyId, accountKey)) || (sectionId !== null && !(await sectionExists(sectionId)))) return false;
   await database
     .insert(pnlAccountSetting)
     .values({ companyId, accountKey, displayName, sectionId, updatedBy: userId })

@@ -1,0 +1,35 @@
+import type { AccountCell } from "@/lib/pnl/build-report";
+import { pnlCopy } from "@/lib/pnl/copy";
+import { cn } from "@/lib/utils";
+
+type Mark = NonNullable<AccountCell["mark"]>;
+
+export const MARK_STYLE: Record<Mark, string> = {
+  missing: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
+  jump: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  manual: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
+  checked: "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+};
+
+const MARKS: readonly Mark[] = ["missing", "jump", "manual", "checked"];
+
+export function MarkTag({ mark, className }: { mark: Mark; className?: string }) {
+  return (
+    <span title={pnlCopy.markHints[mark]} className={cn("rounded px-1.5 py-0.5 text-xs font-medium", MARK_STYLE[mark], className)}>
+      {pnlCopy.marks[mark]}
+    </span>
+  );
+}
+
+export function MarkLegend() {
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      {MARKS.map((mark) => (
+        <li key={mark} className="flex items-center gap-1.5">
+          <MarkTag mark={mark} />
+          {pnlCopy.markHints[mark]}
+        </li>
+      ))}
+    </ul>
+  );
+}
