@@ -7,7 +7,7 @@ import {
   type UserPermissions,
   DEFAULT_PERMISSIONS,
 } from "@/db/schema";
-import { eq, desc, and, isNull, isNotNull, count as countFn } from "drizzle-orm";
+import { eq, desc, and, isNull, isNotNull, sql, count as countFn, type SQL } from "drizzle-orm";
 import {
   logUserApproval,
   logUserSuspension,
@@ -118,6 +118,15 @@ export async function updateUserStatus(
 }
 
 /**
+ * Saved permissions for an UPDATE that sets the role: a P&L grant is dropped when
+ * the role really changes. Payroll is behind it, and what a super user was given
+ * must be granted again to the admin they become. Compares with the stored role.
+ */
+function permissionsForRole(role: UserRole): SQL {
+  return sql`CASE WHEN ${user.role} IS DISTINCT FROM ${role} THEN ${user.permissions} - 'pnl' ELSE ${user.permissions} END`;
+}
+
+/**
  * Update user role
  */
 export async function updateUserRole(
@@ -128,6 +137,7 @@ export async function updateUserRole(
     .update(user)
     .set({
       role,
+      permissions: permissionsForRole(role),
       updatedAt: new Date(),
     })
     .where(eq(user.id, userId))
@@ -154,6 +164,7 @@ export async function approveUser(
     .set({
       status: "active",
       role,
+      permissions: permissionsForRole(role),
       approvedBy: approvedByUserId,
       approvedAt: new Date(),
       updatedAt: new Date(),
@@ -263,6 +274,7 @@ export async function updateUser(
     .update(user)
     .set({
       ...data,
+      ...(data.role && { permissions: permissionsForRole(data.role) }),
       updatedAt: new Date(),
     })
     .where(eq(user.id, userId))
