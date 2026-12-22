@@ -5,6 +5,7 @@ import { invalidBody } from "@/lib/hashavshevet/route-helpers";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { reportWorkbook } from "@/lib/pnl/excel";
 import { loadReport } from "@/lib/pnl/load-report";
+import { EXPORT_VIEW } from "@/lib/pnl/months";
 import { withPnlCompany, type CompanyRouteContext } from "@/lib/pnl/route-helpers";
 import { pnlReportQuerySchema } from "@/schemas/pnl";
 
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest, context: CompanyRouteContext): P
     const query = pnlReportQuerySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
     if (!query.success) return invalidBody(query.error);
     const name = shortCompanyName(company.nameHe);
-    const bytes = reportWorkbook(await loadReport(company.id, query.data.month, "year"), name);
+    const bytes = reportWorkbook(await loadReport(company.id, query.data.month, EXPORT_VIEW), name);
     const fileName = encodeURIComponent(`${pnlCopy.pageTitle} ${name} ${query.data.month}.xlsx`);
     return new NextResponse(Buffer.from(bytes), {
       headers: {

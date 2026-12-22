@@ -1,26 +1,38 @@
 "use client";
 
 import { ErrorNotice } from "@/components/hashavshevet/preview-notices";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatIsraeliDate } from "@/lib/debt-aging/copy";
+import { columnLabel } from "@/lib/pnl/columns";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { formatExact } from "@/lib/pnl/format";
-import { monthLabel } from "@/lib/pnl/months";
+import type { ColumnSpec } from "@/lib/pnl/months";
 import { usePnlMovements } from "@/queries/pnl";
+
+/** The report row whose movements are shown. */
+export interface MovementsRow {
+  target: { accountKey: string } | { sectionId: string };
+  name: string;
+  /** Costs are stored negative and shown positive, like the cell that opened this panel. */
+  sign: 1 | -1;
+  /** For a section: which account each movement belongs to. */
+  accountNames?: ReadonlyMap<string, string>;
+}
 
 interface MovementsPanelProps {
   companyId: string;
-  accountKey: string;
-  accountName: string;
-  month: string;
-  /** Costs are stored negative and shown positive, like the cell that opened this panel. */
-  sign: 1 | -1;
+  row: MovementsRow;
+  column: ColumnSpec & { hasData: boolean };
+  onClose: () => void;
 }
 
 /** The ledger movements behind one cell. They add up to the number in it. */
-export function MovementsPanel({ companyId, accountKey, accountName, month, sign }: MovementsPanelProps) {
-  const { data, isPending, isError, refetch } = usePnlMovements(companyId, accountKey, month);
-  const title = pnlCopy.movementsTitle(accountName, monthLabel(month));
+export function MovementsPanel({ companyId, row, column, onClose }: MovementsPanelProps) {
+  const { target, name, sign, accountNames } = row;
+  const range = { from: column.months[0], to: column.months[column.months.length - 1] };
+  const { data, isPending, isError, refetch } = usePnlMovements(companyId, { ...target, ...range });
+  const title = pnlCopy.movementsTitle(name, columnLabel(column));
 
   if (isPending) {
     return (
@@ -38,10 +50,18 @@ export function MovementsPanel({ companyId, accountKey, accountName, month, sign
   return (
     <div className="max-h-96 max-w-3xl overflow-auto overscroll-contain rounded-md border bg-background">
       <table className="w-full text-sm">
-        <caption className="border-b px-3 py-2 text-start font-medium">{title}</caption>
+        <caption className="border-b px-3 py-2 text-start font-medium">
+          <span className="flex items-center justify-between gap-4">
+            {title}
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              {pnlCopy.closeMovements}
+            </Button>
+          </span>
+        </caption>
         <thead>
           <tr className="text-xs text-muted-foreground">
             <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.valueDate}</th>
+            {accountNames && <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.account}</th>}
             <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.reference}</th>
             <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.details}</th>
             <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.amount}</th>
@@ -58,6 +78,7 @@ export function MovementsPanel({ companyId, accountKey, accountName, month, sign
                   </span>
                 )}
               </td>
+              {accountNames && <td className="px-3 py-1.5"><bdi>{accountNames.get(m.accountKey) ?? m.accountKey}</bdi></td>}
               <td className="px-3 py-1.5 tabular-nums">
                 <bdi>{[m.reference1, m.reference2].filter(Boolean).join(" / ")}</bdi>
               </td>
@@ -68,7 +89,7 @@ export function MovementsPanel({ companyId, accountKey, accountName, month, sign
         </tbody>
         <tfoot>
           <tr className="border-t font-medium">
-            <td colSpan={3} className="px-3 py-1.5">{pnlCopy.movementsTotal}</td>
+            <td colSpan={accountNames ? 4 : 3} className="px-3 py-1.5">{pnlCopy.movementsTotal}</td>
             <td className="px-3 py-1.5 text-start tabular-nums"><span dir="ltr">{formatExact(sign * total)}</span></td>
           </tr>
         </tfoot>

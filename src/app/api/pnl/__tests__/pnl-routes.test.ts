@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
     getPnlCompany: vi.fn(),
     loadReportSource: vi.fn(),
     loadMovements: vi.fn(),
+    sectionAccountKeys: vi.fn(),
     loadPnlSettings: vi.fn(),
     saveSortCodeSection: vi.fn(),
     saveAccountSetting: vi.fn(),
@@ -67,7 +68,7 @@ beforeEach(() => {
 
 const reads: Array<[string, (id?: string) => Promise<Response>]> = [
   ["report", (id) => getReport(get("/companies/x/report?month=2026-11"), ctx(id))],
-  ["movements", (id) => getMovements(get("/companies/x/movements?accountKey=a&month=2026-11"), ctx(id))],
+  ["movements", (id) => getMovements(get("/companies/x/movements?accountKey=a&from=2026-11&to=2026-11"), ctx(id))],
   ["export", (id) => exportReport(get("/companies/x/export?month=2026-11"), ctx(id))],
   ["settings", (id) => getSettings(get("/companies/x/settings"), ctx(id))],
 ];
@@ -143,13 +144,13 @@ describe("report", () => {
   it("builds the report of the asked month and loads only the months it shows", async () => {
     const res = await getReport(get("/companies/c-1/report?month=2026-11"), ctx());
     expect(res.status).toBe(200);
-    expect((await json(res)).data).toMatchObject({ month: "2026-11", view: "recent" });
+    expect((await json(res)).data).toMatchObject({ month: "2026-11", view: { span: "4", lastYear: true, ytd: true } });
     const months = h.data.loadReportSource.mock.calls[0][1] as string[];
     expect(months).toHaveLength(12);
     expect(new Set(months)).toEqual(new Set(["2025-11", ...Array.from({ length: 11 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`)]));
   });
 
-  it.each(["", "?month=2026-13", "?month=11/2026", "?month=2026-11&view=all"])("rejects %s", async (query) => {
+  it.each(["", "?month=2026-13", "?month=11/2026", "?month=2026-11&span=5", "?month=2026-11&ytd=yes"])("rejects %s", async (query) => {
     expect((await getReport(get(`/companies/c-1/report${query}`), ctx())).status).toBe(400);
     expect(h.data.loadReportSource).not.toHaveBeenCalled();
   });
@@ -161,6 +162,32 @@ describe("report", () => {
     expect(res.status).toBe(500);
     expect(JSON.stringify(await json(res))).not.toContain("secret");
     log.mockRestore();
+  });
+});
+
+describe("movements", () => {
+  const call = (query: string) => getMovements(get(`/companies/c-1/movements?${query}`), ctx());
+
+  it("reads one account over the months of the clicked column", async () => {
+    expect((await call("accountKey=a&from=2026-01&to=2026-11")).status).toBe(200);
+    expect(h.data.loadMovements).toHaveBeenCalledWith("c-1", ["a"], { from: "2026-01", to: "2026-11" });
+  });
+
+  it("reads every account of a section of this company", async () => {
+    h.data.sectionAccountKeys.mockResolvedValue(["a", "b"]);
+    expect((await call("sectionId=rent&from=2026-11&to=2026-11")).status).toBe(200);
+    expect(h.data.sectionAccountKeys).toHaveBeenCalledWith("c-1", "rent");
+    expect(h.data.loadMovements).toHaveBeenCalledWith("c-1", ["a", "b"], { from: "2026-11", to: "2026-11" });
+  });
+
+  it.each([
+    "from=2026-11&to=2026-11",
+    "accountKey=a&sectionId=rent&from=2026-11&to=2026-11",
+    "accountKey=a&from=2026-11&to=2026-10",
+    "accountKey=a&from=2025-01&to=2026-11",
+  ])("rejects %s", async (query) => {
+    expect((await call(query)).status).toBe(400);
+    expect(h.data.loadMovements).not.toHaveBeenCalled();
   });
 });
 

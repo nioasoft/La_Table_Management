@@ -10,6 +10,7 @@ export async function GET(request: NextRequest, context: CompanyRouteContext): P
   return withPnlCompany(request, context, "view", "pnl.report_failed", async ({ company }) => {
     const query = pnlReportQuerySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
     if (!query.success) return invalidBody(query.error);
-    return ok(await loadReport(company.id, query.data.month, query.data.view));
+    const { month, ...view } = query.data;
+    return ok(await loadReport(company.id, month, view));
   });
 }

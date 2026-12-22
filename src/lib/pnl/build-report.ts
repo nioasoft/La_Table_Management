@@ -85,6 +85,20 @@ const toShekels = (agorot: number): number => agorot / 100 + 0;
 const addColumns = (rows: readonly number[][], width: number): number[] =>
   Array.from({ length: width }, (_, i) => rows.reduce((sum, row) => sum + row[i], 0));
 
+interface SectionSource {
+  sections: readonly SectionInfo[];
+  sortCodeSections: ReadonlyMap<number, string>;
+}
+
+/** An account's own section wins over its sort code's; with neither it is unassigned. */
+export function sectionResolver({ sections, sortCodeSections }: SectionSource) {
+  const byId = new Map(sections.map((s) => [s.id, s]));
+  return (account: Pick<AccountInfo, "sortCode" | "sectionId"> | undefined): SectionInfo => {
+    const mapped = account?.sortCode == null ? undefined : sortCodeSections.get(account.sortCode);
+    return byId.get(account?.sectionId ?? mapped ?? "") ?? UNASSIGNED;
+  };
+}
+
 /** accountKey → agorot per column. */
 function columnAmounts(amounts: readonly MonthlyAmount[], columns: readonly ColumnSpec[]): Map<string, number[]> {
   const byAccount = new Map<string, number[]>();
@@ -106,15 +120,13 @@ export function buildReport(input: ReportInput): PnlReport {
   const columns = reportColumns(input.month, input.view);
   const amounts = columnAmounts(input.amounts, columns);
   const infoOf = new Map(input.accounts.map((a) => [a.accountKey, a]));
-  const sectionOf = new Map(input.sections.map((s) => [s.id, s]));
+  const sectionOf = sectionResolver(input);
 
   const rows = [...amounts.entries()]
     .filter(([, row]) => row.some((a) => a !== 0))
     .map(([accountKey, row]) => {
       const info = infoOf.get(accountKey);
-      const mapped = info?.sortCode == null ? undefined : input.sortCodeSections.get(info.sortCode);
-      const section = sectionOf.get(info?.sectionId ?? mapped ?? "") ?? UNASSIGNED;
-      return { accountKey, info, row, section };
+      return { accountKey, info, row, section: sectionOf(info) };
     });
 
   const width = columns.length;

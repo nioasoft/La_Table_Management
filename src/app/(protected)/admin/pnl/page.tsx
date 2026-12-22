@@ -10,9 +10,29 @@ import { ReportTable } from "@/components/pnl/report-table";
 import { ReportToolbar } from "@/components/pnl/report-toolbar";
 import { useRefreshCompanies } from "@/components/pnl/use-refresh-companies";
 import { pnlCopy } from "@/lib/pnl/copy";
-import { monthLabel, type ReportView } from "@/lib/pnl/months";
-import { usePnlCompanies, usePnlReport, type PnlCompaniesDto } from "@/queries/pnl";
-import { pnlMonthSchema } from "@/schemas/pnl";
+import { DEFAULT_VIEW, monthLabel, type ReportView } from "@/lib/pnl/months";
+import { usePnlCompanies, usePnlReport, viewParams, type PnlCompaniesDto } from "@/queries/pnl";
+import { pnlMonthSchema, pnlViewSchema } from "@/schemas/pnl";
+
+const VIEW_KEY = "pnl.view";
+
+/** The columns this person chose last, so the report opens on them next time. */
+function rememberView(view: ReportView): void {
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify(viewParams(view)));
+  } catch (err) {
+    console.warn("P&L view was not remembered", err);
+  }
+}
+
+function readView(params: URLSearchParams): ReportView {
+  if (params.has("span")) return pnlViewSchema.safeParse(Object.fromEntries(params)).data ?? DEFAULT_VIEW;
+  try {
+    return pnlViewSchema.safeParse(JSON.parse(localStorage.getItem(VIEW_KEY) ?? "{}")).data ?? DEFAULT_VIEW;
+  } catch {
+    return DEFAULT_VIEW;
+  }
+}
 
 /** Company, month and view live in the URL, so a report can be bookmarked and "back" works. */
 function useReportSelection(data: PnlCompaniesDto) {
@@ -22,9 +42,14 @@ function useReportSelection(data: PnlCompaniesDto) {
 
   const company = data.companies.find((c) => c.id === params.get("company")) ?? data.companies[0];
   const month = pnlMonthSchema.safeParse(params.get("month")).data ?? data.defaultMonth;
-  const view: ReportView = params.get("view") === "year" ? "year" : "recent";
+  const view = readView(params);
   const select = (change: { company?: string; month?: string; view?: ReportView }) => {
-    const next = new URLSearchParams({ company: company.id, month, view, ...change });
+    const next = new URLSearchParams({
+      company: change.company ?? company.id,
+      month: change.month ?? month,
+      ...viewParams(change.view ?? view),
+    });
+    if (change.view) rememberView(change.view);
     router.replace(`${pathname}?${next.toString()}`, { scroll: false });
   };
   return { company, month, view, select };
@@ -64,8 +89,8 @@ function ReportScreen({ data }: { data: PnlCompaniesDto }) {
         retryLabel={pnlCopy.retry}
         empty={<EmptyBlock title={pnlCopy.empty(monthLabel(month))} hint={data.canEdit ? pnlCopy.emptyHint : pnlCopy.emptyHintViewer} />}
       >
-        {/* A new company or view starts folded as configured, with no movements open. */}
-        {report.data && <ReportTable key={`${company.id} ${view}`} companyId={company.id} report={report.data} />}
+        {/* A new company, month or view starts folded as configured, with no movements open. */}
+        {report.data && <ReportTable key={`${company.id} ${month} ${JSON.stringify(view)}`} companyId={company.id} report={report.data} />}
       </QueryBoundary>
     </div>
   );

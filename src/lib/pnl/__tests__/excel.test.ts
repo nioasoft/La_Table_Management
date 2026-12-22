@@ -3,10 +3,11 @@ import * as XLSX from "xlsx";
 
 import { buildReport } from "@/lib/pnl/build-report";
 import { reportWorkbook } from "@/lib/pnl/excel";
+import { EXPORT_VIEW } from "@/lib/pnl/months";
 
 const report = buildReport({
   month: "2026-02",
-  view: "year",
+  view: EXPORT_VIEW,
   sections: [
     { id: "revenue", name: "הכנסות", kind: "revenue", position: 1, defaultOpen: true },
     { id: "food", name: "עלות מזון", kind: "cost", position: 2, defaultOpen: false },
@@ -64,7 +65,7 @@ describe("reportWorkbook", () => {
 
   it("leaves the percent empty in a month with no revenue", () => {
     const empty = buildReport({
-      month: "2026-01", view: "year", sections: [], sortCodeSections: new Map(), accounts: [],
+      month: "2026-01", view: EXPORT_VIEW, sections: [], sortCodeSections: new Map(), accounts: [],
       amounts: [{ accountKey: "x", month: "2026-01", amount: -10 }],
     });
     expect(sheetOf(reportWorkbook(empty, "א")).rows[3].slice(1, 3)).toEqual([10, null]);
@@ -72,7 +73,7 @@ describe("reportWorkbook", () => {
 
   it("never lets an account name run as a formula", () => {
     const tricky = buildReport({
-      month: "2026-01", view: "year", sections: [], sortCodeSections: new Map(),
+      month: "2026-01", view: EXPORT_VIEW, sections: [], sortCodeSections: new Map(),
       accounts: [{ accountKey: "x", name: "=1+1", displayName: null, sortCode: null, sectionId: null }],
       amounts: [{ accountKey: "x", month: "2026-01", amount: -10 }],
     });

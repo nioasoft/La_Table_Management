@@ -6,11 +6,12 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { shortCompanyName } from "@/lib/debt-aging/copy";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { addMonths, monthLabel, type ReportView } from "@/lib/pnl/months";
-import { exportUrl, type PnlCompanyDto } from "@/queries/pnl";
+import { exportUrl, viewParams, type PnlCompanyDto } from "@/queries/pnl";
+
+import { ColumnPicker } from "./column-picker";
 
 /** Two years back: what a refresh of the current year brings. */
 const MONTHS_BACK = 23;
@@ -76,7 +77,7 @@ function ReportActions(props: ReportToolbarProps) {
       {canEdit && (
         <Button variant="ghost" asChild>
           {/* The month and view come back with "back to report". */}
-          <Link href={`/admin/pnl/settings/${company.id}?month=${month}&view=${view}`}>
+          <Link href={`/admin/pnl/settings/${company.id}?${new URLSearchParams({ month, ...viewParams(view) }).toString()}`}>
             <Settings aria-hidden="true" />
             {pnlCopy.settings}
           </Link>
@@ -92,12 +93,12 @@ function ReportActions(props: ReportToolbarProps) {
       )}
       {canEdit && (
         <>
-          <Button variant="outline" onClick={props.onRefreshAll} disabled={progress !== null}>
-            {pnlCopy.refreshAll}
+          <Button variant="outline" onClick={props.onRefresh} disabled={progress !== null}>
+            {pnlCopy.refresh}
           </Button>
-          <Button onClick={props.onRefresh} disabled={progress !== null}>
+          <Button onClick={props.onRefreshAll} disabled={progress !== null}>
             {progress ? <Loader2 className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
-            <span role="status">{progress ?? pnlCopy.refresh}</span>
+            <span role="status">{progress ?? pnlCopy.refreshAll}</span>
           </Button>
         </>
       )}
@@ -126,12 +127,7 @@ export function ReportToolbar(props: ReportToolbarProps) {
         </Select>
       </div>
       <MonthPicker month={props.month} defaultMonth={props.defaultMonth} onMonth={props.onMonth} />
-      <Tabs dir="rtl" value={view} onValueChange={(v) => props.onView(v === "year" ? "year" : "recent")}>
-        <TabsList aria-label={pnlCopy.viewLabel}>
-          <TabsTrigger value="recent">{pnlCopy.views.recent}</TabsTrigger>
-          <TabsTrigger value="year">{pnlCopy.views.year}</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <ColumnPicker view={view} onView={props.onView} />
       <ReportActions {...props} />
     </div>
   );
