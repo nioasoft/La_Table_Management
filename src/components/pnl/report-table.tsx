@@ -1,8 +1,9 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronsDownUp } from "lucide-react";
 import { Fragment, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import type { AccountCell, Cell, PnlReport, ReportAccount, ReportSection } from "@/lib/pnl/build-report";
 import { columnLabel } from "@/lib/pnl/columns";
 import { pnlCopy } from "@/lib/pnl/copy";
@@ -245,6 +246,11 @@ export function ReportTable({ companyId, report, canEdit }: { companyId: string;
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
   const isExpanded = (section: ReportSection) => toggled.get(section.id) ?? section.defaultOpen;
   const setExpanded = (id: string, on: boolean) => setToggled(new Map(toggled).set(id, on));
+  const isAllClosed = open === null && !report.sections.some(isExpanded);
+  const closeAll = () => {
+    setOpen(null);
+    setToggled(new Map(report.sections.map((s) => [s.id, false])));
+  };
   return (
     <div className="space-y-3">
       <ReviewBar
@@ -257,7 +263,13 @@ export function ReportTable({ companyId, report, canEdit }: { companyId: string;
         }}
       />
       <MarkLegend />
-      <p className="text-sm text-muted-foreground">{pnlCopy.movementsHint}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button type="button" size="sm" variant="outline" disabled={isAllClosed} onClick={closeAll}>
+          <ChevronsDownUp aria-hidden="true" />
+          {pnlCopy.closeAll}
+        </Button>
+        <p className="text-sm text-muted-foreground">{pnlCopy.movementsHint}</p>
+      </div>
       <div className="w-fit max-w-full overflow-x-auto rounded-lg border" tabIndex={0} role="region" aria-label={pnlCopy.pageTitle}>
         <table className="border-separate border-spacing-0 text-sm">
           <thead>
