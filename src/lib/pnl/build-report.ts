@@ -186,7 +186,7 @@ function markOf(input: ReportInput, amounts: Amounts, row: Pick<Row, "accountKey
   // Year-end entries are irregular by nature.
   if (month > input.flagUntil || section.kind === "finance") return { ...own, mark: null };
   const history = historyOf(month).map((m) => amounts.shown(accountKey, m));
-  const flag = flagOf(ledger, history, { jump: section.kind === "expense" });
+  const flag = flagOf(ledger, history, { expense: section.kind === "expense" });
   return { ...own, mark: flag && setting?.checked && setting.current ? "checked" : flag };
 }
 

@@ -249,8 +249,18 @@ describe("what Reut should look at", () => {
     expect(rentCell({ amounts: [...ended, ...every("ניהול", 10, [3])] }).cell?.mark ?? null).toBeNull();
   });
 
-  it("leaves an account that comes every second month alone", () => {
+  it("leaves an account that comes every second month alone in the month between", () => {
     expect(rentCell({ amounts: every("ניהול", -5000, [1, 3, 5, 7, 9, 11]) }).cell?.mark).toBeNull();
+  });
+
+  it("marks an account that comes every second month when its month passed, also after one late bill", () => {
+    expect(rentCell({ amounts: every("ניהול", -5000, [2, 4, 6, 8, 10, 12]) }).cell?.mark).toBe("missing");
+    expect(rentCell({ amounts: every("ניהול", -5000, [2, 5, 7, 9, 11, 12]) }).cell?.mark).toBe("missing");
+  });
+
+  it("expects nothing from bills with no rhythm, too few of them, or two rounds without one", () => {
+    const marks = [[2, 3, 7, 8, 12], [2, 4, 6], [4, 6, 8, 10, 12]].map((m) => rentCell({ amounts: every("ניהול", -5000, m) }).cell?.mark ?? null);
+    expect(marks).toEqual([null, null, null]);
   });
 
   it("marks nothing in a month that has not ended, or that nobody posted to", () => {
