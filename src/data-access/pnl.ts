@@ -10,12 +10,13 @@ import {
   pnlMovement,
   pnlRefresh,
   pnlSection,
+  pnlSectionTarget,
   pnlSortCodeMap,
 } from "@/db/schema";
 import { sectionResolver, type ReportInput, type SectionInfo } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
 import type { PnlCompany, PnlRefreshStore, RefreshSummary } from "@/lib/pnl/refresh";
-import type { PnlAccountSetting, PnlCellSetting, PnlSortCodeSection } from "@/schemas/pnl";
+import type { PnlAccountSetting, PnlCellSetting, PnlSectionTarget, PnlSortCodeSection } from "@/schemas/pnl";
 
 /**
  * Persistence of the P&L report. Callers check the P&L permission; every query is scoped to one company.
@@ -171,9 +172,18 @@ export async function listPnlCompanies(): Promise<PnlCompanyStatus[]> {
   });
 }
 
-async function listSections(): Promise<SectionInfo[]> {
-  const rows = await database.select().from(pnlSection).orderBy(asc(pnlSection.position));
-  return rows.map(({ nameHe, ...section }) => ({ ...section, name: nameHe }));
+/** Every section, with the company's own target for it. */
+async function listSections(companyId: string): Promise<SectionInfo[]> {
+  const rows = await database
+    .select({ section: pnlSection, maxShare: pnlSectionTarget.maxShare })
+    .from(pnlSection)
+    .leftJoin(pnlSectionTarget, and(eq(pnlSectionTarget.sectionId, pnlSection.id), eq(pnlSectionTarget.companyId, companyId)))
+    .orderBy(asc(pnlSection.position));
+  return rows.map(({ section: { nameHe, ...section }, maxShare }) => ({
+    ...section,
+    name: nameHe,
+    target: maxShare === null ? null : Number(maxShare),
+  }));
 }
 
 const listAccounts = (companyId: string) =>
@@ -203,7 +213,7 @@ const listSortCodeSections = (companyId: string) =>
 /** Everything the report engine needs, for the given months only. */
 export async function loadReportSource(companyId: string, months: string[]): Promise<Omit<ReportInput, "month" | "view" | "flagUntil">> {
   const [sections, codes, accounts, amounts, settings] = await Promise.all([
-    listSections(),
+    listSections(companyId),
     listSortCodeSections(companyId),
     listAccounts(companyId),
     database
@@ -225,10 +235,11 @@ export async function loadReportSource(companyId: string, months: string[]): Pro
     sortCodeSections: new Map(codes.map((c) => [c.sortCode, c.sectionId])),
     accounts,
     amounts: amounts.map((a) => ({ ...a, amount: Number(a.amount) })),
-    settings: settings.map(({ accountKey, month, manualAmount, checked, note, ledgerAmount }) => ({
+    settings: settings.map(({ accountKey, month, manualAmount, checked, problem, note, ledgerAmount }) => ({
       accountKey,
       month,
       checked,
+      problem,
       note,
       manualAmount: manualAmount === null ? null : Number(manualAmount),
       ledgerAmount: Number(ledgerAmount),
@@ -249,7 +260,7 @@ export interface PnlMovementRow {
 
 /** The accounts the report shows under a section. */
 export async function sectionAccountKeys(companyId: string, sectionId: string): Promise<string[]> {
-  const [sections, codes, accounts] = await Promise.all([listSections(), listSortCodeSections(companyId), listAccounts(companyId)]);
+  const [sections, codes, accounts] = await Promise.all([listSections(companyId), listSortCodeSections(companyId), listAccounts(companyId)]);
   const sectionOf = sectionResolver({ sections, sortCodeSections: new Map(codes.map((c) => [c.sortCode, c.sectionId])) });
   return accounts.filter((a) => sectionOf(a).id === sectionId).map((a) => a.accountKey);
 }
@@ -292,7 +303,7 @@ export interface PnlSettings {
 }
 
 export async function loadPnlSettings(companyId: string): Promise<PnlSettings> {
-  const [sections, mapped, accounts] = await Promise.all([listSections(), listSortCodeSections(companyId), listAccounts(companyId)]);
+  const [sections, mapped, accounts] = await Promise.all([listSections(companyId), listSortCodeSections(companyId), listAccounts(companyId)]);
   const sectionOf = new Map(mapped.map((m) => [m.sortCode, m.sectionId]));
   const used = [...new Set(accounts.flatMap((a) => (a.sortCode === null ? [] : [a.sortCode])))].sort((a, b) => a - b);
   return { sections, accounts, sortCodes: used.map((sortCode) => ({ sortCode, sectionId: sectionOf.get(sortCode) ?? null })) };
@@ -317,6 +328,22 @@ export async function saveSortCodeSection(companyId: string, setting: PnlSortCod
   return true;
 }
 
+/** null removes the target. false = no such section. */
+export async function saveSectionTarget(companyId: string, setting: PnlSectionTarget, userId: string): Promise<boolean> {
+  const { sectionId, maxShare } = setting;
+  if (!(await sectionExists(sectionId))) return false;
+  if (maxShare === null) {
+    await database.delete(pnlSectionTarget).where(and(eq(pnlSectionTarget.companyId, companyId), eq(pnlSectionTarget.sectionId, sectionId)));
+    return true;
+  }
+  const values = { maxShare: maxShare.toFixed(4), updatedBy: userId, updatedAt: new Date() };
+  await database
+    .insert(pnlSectionTarget)
+    .values({ companyId, sectionId, ...values })
+    .onConflictDoUpdate({ target: [pnlSectionTarget.companyId, pnlSectionTarget.sectionId], set: values });
+  return true;
+}
+
 async function accountExists(companyId: string, accountKey: string): Promise<boolean> {
   const rows = await database
     .select({ accountKey: pnlAccount.accountKey })
@@ -331,9 +358,9 @@ async function accountExists(companyId: string, accountKey: string): Promise<boo
  * Nothing left in it removes the row. false = the company has no such account.
  */
 export async function saveCell(companyId: string, setting: PnlCellSetting, userId: string): Promise<boolean> {
-  const { accountKey, month, manualAmount, checked, note } = setting;
+  const { accountKey, month, manualAmount, checked, problem, note } = setting;
   if (!(await accountExists(companyId, accountKey))) return false;
-  if (manualAmount === null && !checked && note === null) {
+  if (manualAmount === null && !checked && !problem && note === null) {
     await database
       .delete(pnlCell)
       .where(and(eq(pnlCell.companyId, companyId), eq(pnlCell.accountKey, accountKey), eq(pnlCell.month, month)));
@@ -343,7 +370,7 @@ export async function saveCell(companyId: string, setting: PnlCellSetting, userI
     .select({ ledgerAmount: sql<string>`coalesce(sum(${pnlMovement.amount}), 0)` })
     .from(pnlMovement)
     .where(and(eq(pnlMovement.companyId, companyId), eq(pnlMovement.accountKey, accountKey), eq(pnlMovement.month, month)));
-  const values = { manualAmount: manualAmount?.toFixed(2) ?? null, checked, note, ledgerAmount, updatedBy: userId, updatedAt: new Date() };
+  const values = { manualAmount: manualAmount?.toFixed(2) ?? null, checked, problem, note, ledgerAmount, updatedBy: userId, updatedAt: new Date() };
   await database
     .insert(pnlCell)
     .values({ companyId, accountKey, month, ...values })

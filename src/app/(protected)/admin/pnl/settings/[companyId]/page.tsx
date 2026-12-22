@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { EmptyBlock, QueryBoundary } from "@/components/hashavshevet/query-boundary";
 import { AccountsCard } from "@/components/pnl/accounts-card";
 import { SortCodesCard } from "@/components/pnl/sort-codes-card";
+import { TargetsCard } from "@/components/pnl/targets-card";
 import { Button } from "@/components/ui/button";
 import { shortCompanyName } from "@/lib/debt-aging/copy";
 import { pnlCopy } from "@/lib/pnl/copy";
@@ -51,6 +52,7 @@ export default function PnlSettingsPage() {
       >
         {settings.data && (
           <div className="space-y-6">
+            <TargetsCard settings={settings.data} onSave={onSave} />
             <SortCodesCard settings={settings.data} saving={save.isPending} onSave={onSave} />
             <AccountsCard settings={settings.data} saving={save.isPending} onSave={onSave} />
           </div>

@@ -10,3 +10,5 @@ const fixed = (value: number, digits: number): string =>
 export const formatAmount = (amount: number): string => (amount === 0 ? EMPTY : fixed(amount, 0));
 export const formatExact = (amount: number): string => fixed(amount, 2);
 export const formatShare = (share: number | null): string => (share === null ? "" : `${fixed(share * 100, 1)}%`);
+/** A target is a round number almost always: 31%, not 31.0%. */
+export const formatTarget = (target: number): string => `${roundTo(target * 100, 1)}%`;

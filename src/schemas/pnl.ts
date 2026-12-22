@@ -39,6 +39,14 @@ export const pnlSortCodeSectionSchema = z
   .object({ sortCode: z.number().int().min(700).max(999), sectionId })
   .strict();
 
+export const pnlSectionTargetSchema = z
+  .object({
+    sectionId,
+    /** 0.31 = 31% of the revenue. null = no target. */
+    maxShare: z.number(pnlCopy.badTarget).min(0.001, pnlCopy.badTarget).max(1, pnlCopy.badTarget).nullable(),
+  })
+  .strict();
+
 export const pnlAccountSettingSchema = z
   .object({
     accountKey,
@@ -62,6 +70,7 @@ export const pnlCellSchema = z
     /** In Hashavshevet's sign: an expense is negative. */
     manualAmount: z.number(pnlCopy.badAmount).min(-1e9, pnlCopy.badAmount).max(1e9, pnlCopy.badAmount).nullable(),
     checked: z.boolean(),
+    problem: z.boolean().default(false),
     note: z
       .string()
       .trim()
@@ -69,11 +78,13 @@ export const pnlCellSchema = z
       .transform((v) => v || null)
       .nullable(),
   })
-  .strict();
+  .strict()
+  .refine((c) => !(c.checked && c.problem), pnlCopy.badSettings);
 
-export const pnlSettingsPatchSchema = z.union([pnlSortCodeSectionSchema, pnlAccountSettingSchema]);
+export const pnlSettingsPatchSchema = z.union([pnlSortCodeSectionSchema, pnlSectionTargetSchema, pnlAccountSettingSchema]);
 
 export type PnlSortCodeSection = z.infer<typeof pnlSortCodeSectionSchema>;
+export type PnlSectionTarget = z.infer<typeof pnlSectionTargetSchema>;
 export type PnlAccountSetting = z.infer<typeof pnlAccountSettingSchema>;
 export type PnlCellSetting = z.infer<typeof pnlCellSchema>;
 export type PnlSettingsPatch = z.input<typeof pnlSettingsPatchSchema>;

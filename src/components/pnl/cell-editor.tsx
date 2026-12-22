@@ -23,20 +23,24 @@ interface CellEditorProps {
   sign: 1 | -1;
 }
 
-/** Reut's say on one amount: a number of her own, "checked", and a note. */
+const typed = (amount: string): string => amount.replace(/[,₪\s]/g, "");
+
+/** Reut's say on one amount: a number of her own, OK or not OK, and a note. */
 export function CellEditor({ companyId, accountKey, month, cell, sign }: CellEditorProps) {
   const isManual = cell.mark === "manual";
   const [amount, setAmount] = useState(isManual ? String(cell.amount) : "");
   const [note, setNote] = useState(cell.note ?? "");
   const save = useSavePnlCell(companyId);
 
-  const submit = (change: { amount: string; checked: boolean; note: string }) => {
-    const typed = change.amount.replace(/[,₪\s]/g, "");
+  const isFlagged = cell.mark === "missing" || cell.mark === "jump";
+  const submit = (change: { amount: string; checked: boolean; problem?: boolean; note: string }) => {
+    const amountText = typed(change.amount);
     const parsed = pnlCellSchema.safeParse({
       accountKey,
       month,
-      manualAmount: typed === "" ? null : sign * Number(typed) + 0,
+      manualAmount: amountText === "" ? null : sign * Number(amountText) + 0,
       checked: change.checked,
+      problem: change.problem ?? false,
       note: change.note,
     });
     if (!parsed.success) {
@@ -50,7 +54,7 @@ export function CellEditor({ companyId, accountKey, month, cell, sign }: CellEdi
   };
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    submit({ amount, note, checked: cell.mark === "checked" });
+    submit({ amount, note, checked: cell.mark === "checked", problem: typed(amount) === "" && cell.mark === "problem" });
   };
   const clear = () => {
     setAmount("");
@@ -77,12 +81,17 @@ export function CellEditor({ companyId, accountKey, month, cell, sign }: CellEdi
         <Button type="submit" size="sm" disabled={save.isPending}>
           {pnlCopy.cellSave}
         </Button>
-        {(cell.mark === "missing" || cell.mark === "jump") && (
+        {(isFlagged || cell.mark === "problem") && (
           <Button type="button" size="sm" variant="outline" disabled={save.isPending} onClick={() => submit({ amount: "", note, checked: true })}>
             {pnlCopy.cellCheck}
           </Button>
         )}
-        {(isManual || cell.mark === "checked") && (
+        {isFlagged && (
+          <Button type="button" size="sm" variant="outline" disabled={save.isPending} onClick={() => submit({ amount: "", note, checked: false, problem: true })}>
+            {pnlCopy.markProblem}
+          </Button>
+        )}
+        {(isManual || cell.mark === "checked" || cell.mark === "problem") && (
           <Button type="button" size="sm" variant="outline" disabled={save.isPending} onClick={clear}>
             {isManual ? pnlCopy.cellClear : pnlCopy.cellUncheck}
           </Button>

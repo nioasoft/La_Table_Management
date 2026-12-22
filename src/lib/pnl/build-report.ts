@@ -16,6 +16,8 @@ export interface SectionInfo {
   kind: SectionKind;
   position: number;
   defaultOpen: boolean;
+  /** The most it should take of the revenue in this company, 0–1. Empty = no target. */
+  target?: number | null;
 }
 
 export interface AccountInfo {
@@ -41,6 +43,8 @@ export interface CellSetting {
   month: string;
   manualAmount: number | null;
   checked: boolean;
+  /** Checked and not fine: it stays on the list, as something to handle. */
+  problem: boolean;
   note: string | null;
   /** The ledger's amount when she saved it. */
   ledgerAmount: number;
@@ -67,7 +71,7 @@ export interface Cell {
 /** A month's amount of one account, with what Reut should know about it. Amounts are in the shown sign. */
 export interface AccountCell extends Cell {
   /** Red, yellow, blue, grey on the screen. */
-  mark: CellFlag | "manual" | "checked" | null;
+  mark: CellFlag | "problem" | "manual" | "checked" | null;
   /** What Hashavshevet says. */
   ledger: number;
   note: string | null;
@@ -86,6 +90,8 @@ export interface ReportAccount {
 
 export interface ReportSection extends Omit<SectionInfo, "position"> {
   cells: Cell[];
+  /** Per column: its share is above the section's target. */
+  overTarget: boolean[];
   /** A line in the middle of the section, adding up the first `count` accounts. */
   subtotal: { count: number; cells: Cell[] } | null;
   accounts: ReportAccount[];
@@ -104,7 +110,7 @@ const UNASSIGNED: SectionInfo = {
   name: "לא משויך",
   kind: "unassigned",
   position: Number.MAX_SAFE_INTEGER,
-  defaultOpen: true,
+  defaultOpen: false,
 };
 
 /**
@@ -115,6 +121,9 @@ const UNASSIGNED: SectionInfo = {
 const FOOD_SECTION = "food";
 const NOT_PURCHASES_SORT_CODE = 711;
 const isPurchase = (sortCode: number | null | undefined): boolean => sortCode !== NOT_PURCHASES_SORT_CODE;
+
+/** Compared as shown, to a tenth of a percent: 31.0% never reads as above 31%. */
+const isAbove = (share: number | null, target: number): boolean => share !== null && Math.round(share * 1000) > Math.round(target * 1000);
 
 const toAgorot = (shekels: number): number => Math.round(shekels * 100);
 /** `+ 0` turns -0 into 0. */
@@ -187,7 +196,8 @@ function markOf(input: ReportInput, amounts: Amounts, row: Pick<Row, "accountKey
   if (month > input.flagUntil || section.kind === "finance") return { ...own, mark: null };
   const history = historyOf(month).map((m) => amounts.shown(accountKey, m));
   const flag = flagOf(ledger, history, { expense: section.kind === "expense" });
-  return { ...own, mark: flag && setting?.checked && setting.current ? "checked" : flag };
+  if (!flag || !setting?.current) return { ...own, mark: flag };
+  return { ...own, mark: setting.problem ? "problem" : setting.checked ? "checked" : flag };
 }
 
 const NO_MARK = { mark: null, note: null, replaced: null } as const;
@@ -250,7 +260,16 @@ export function buildReport(input: ReportInput): PnlReport {
       };
     });
     accounts.sort(bySortCodeThenName);
-    const total = { ...section, cells: cells(addColumns(own.map((r) => r.amounts), width), sign) };
+    const sectionCells = cells(addColumns(own.map((r) => r.amounts), width), sign);
+    const target = section.target ?? null;
+    const total = {
+      ...section,
+      cells: sectionCells,
+      // Today's target says nothing about last year, and an unfinished month is still missing its costs.
+      overTarget: columns.map(
+        (c, i) => target !== null && c.kind !== "prevYear" && c.months[c.months.length - 1] <= input.flagUntil && isAbove(sectionCells[i].share, target)
+      ),
+    };
     const purchases = own.filter((r) => isPurchase(r.info?.sortCode));
     if (section.id !== FOOD_SECTION || purchases.length === 0 || purchases.length === own.length) return { ...total, accounts, subtotal: null };
     return {
