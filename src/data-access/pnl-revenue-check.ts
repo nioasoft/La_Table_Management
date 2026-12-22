@@ -1,14 +1,17 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { database } from "@/db";
-import { client, clientDocument, franchisee, franchiseeBilling, pnlMovement } from "@/db/schema";
+import { client, clientDocument, franchisee, franchiseeBilling } from "@/db/schema";
 import type { RevenueCheckInput } from "@/lib/pnl/revenue-check";
+
+/** Everything but the income itself, which the report already has, with Reut's manual amounts in it. */
+export type RevenueCheckSource = Omit<RevenueCheckInput, "ledger"> & { incomeAccounts: string[] };
 
 /** The income account of a restaurant that has none of its own; the journal export writes to it too. */
 const DEFAULT_INCOME_ACCOUNT = "הכנסות";
 
-/** Hashavshevet, Tabit and the client reports for one company and month (YYYY-MM). null = no restaurant is linked to it. */
-export async function loadRevenueCheckSource(companyId: string, month: string): Promise<RevenueCheckInput | null> {
+/** Tabit and the client reports for one company and month (YYYY-MM). null = no restaurant is linked to it. */
+export async function loadRevenueCheckSource(companyId: string, month: string): Promise<RevenueCheckSource | null> {
   const [year, monthNumber] = month.split("-").map(Number);
   const restaurants = await database
     .select({
@@ -29,12 +32,7 @@ export async function loadRevenueCheckSource(companyId: string, month: string): 
   if (restaurants.length === 0) return null;
 
   const incomeAccounts = [...new Set(restaurants.map((r) => r.incomeAccount?.trim() || DEFAULT_INCOME_ACCOUNT))];
-  const [income, documents] = await Promise.all([
-    database
-      .select({ total: sql<string>`coalesce(sum(${pnlMovement.amount}), 0)` })
-      .from(pnlMovement)
-      .where(and(eq(pnlMovement.companyId, companyId), eq(pnlMovement.month, month), inArray(pnlMovement.accountKey, incomeAccounts))),
-    database
+  const documents = await database
       .select({
         clientId: client.id,
         clientName: client.name,
@@ -53,11 +51,10 @@ export async function loadRevenueCheckSource(companyId: string, month: string): 
           eq(clientDocument.periodMonth, monthNumber),
           inArray(clientDocument.documentType, ["client_report", "tabit_report"])
         )
-      ),
-  ]);
+      );
 
   return {
-    ledger: Number(income[0].total),
+    incomeAccounts,
     restaurants: restaurants.map(({ name, receipts, tips, grossBase, netBase }) => ({
       name,
       // A month without sales has no VAT factor, and nothing to compare.

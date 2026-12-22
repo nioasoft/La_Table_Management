@@ -1,10 +1,12 @@
 import { mirrorAmounts, RECONCILIATION_THRESHOLD } from "@/lib/client-reconciliation-mirror";
 
+import type { PnlReport } from "./build-report";
+
 /** Up to a few hundred shekels is fine (Reut); from here on it is worth a look. Net of VAT. */
 export const REVENUE_GAP_THRESHOLD = 1000;
 
 export interface RevenueCheckInput {
-  /** The month's income in Hashavshevet, from the restaurants' own income accounts. */
+  /** The month's income as the report shows it, from the restaurants' own income accounts. */
   ledger: number;
   /** The company's restaurants. One company can run two. */
   restaurants: ReadonlyArray<{ name: string; turnover: Turnover | null }>;
@@ -38,7 +40,7 @@ export interface RevenueCheck {
   restaurants: Array<{ name: string; turnover: number }>;
   /** What was booked for each client over what Tabit has for it, net of VAT. Only the ones that differ. */
   differences: Array<{ name: string; amount: number; note: "client" | "tabit" | "half" | null }>;
-  /** What the clients' differences leave unexplained: positive = Hashavshevet has more. */
+  /** What the clients' differences leave unexplained: positive = the report has more. */
   gap: number;
   isOff: boolean;
 }
@@ -58,8 +60,16 @@ function withoutBreakdowns(documents: readonly RevenueDocument[]): RevenueDocume
   return documents.filter((d) => d.side === "tabit" || d.hasInvoice || !invoiced.has(d.clientId));
 }
 
-const toAgorot = (amount: number): number => Math.round(amount * 100) / 100 + 0;
 const sum = (amounts: readonly number[]): number => amounts.reduce((total, amount) => total + amount, 0);
+
+/** The report month's income in the given accounts, a manual amount included. */
+export function reportIncome(report: PnlReport, accountKeys: readonly string[]): number {
+  const column = report.columns.findIndex((c) => c.key === report.month);
+  const accounts = report.sections.filter((s) => s.kind === "revenue").flatMap((s) => s.accounts);
+  return sum(accounts.filter((a) => accountKeys.includes(a.accountKey)).map((a) => a.cells[column]?.amount ?? 0));
+}
+
+const toAgorot = (amount: number): number => Math.round(amount * 100) / 100 + 0;
 
 /**
  * Income in Hashavshevet against Tabit's turnover. The books carry what a client reported, not what

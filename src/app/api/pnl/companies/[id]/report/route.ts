@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { loadRevenueCheckSource } from "@/data-access/pnl-revenue-check";
 import { invalidBody } from "@/lib/hashavshevet/route-helpers";
 import { loadReport } from "@/lib/pnl/load-report";
-import { buildRevenueCheck } from "@/lib/pnl/revenue-check";
+import { buildRevenueCheck, reportIncome } from "@/lib/pnl/revenue-check";
 import { ok, withPnlCompany, type CompanyRouteContext } from "@/lib/pnl/route-helpers";
 import { pnlReportQuerySchema } from "@/schemas/pnl";
 
@@ -14,6 +14,6 @@ export async function GET(request: NextRequest, context: CompanyRouteContext): P
     if (!query.success) return invalidBody(query.error);
     const { month, ...view } = query.data;
     const [report, source] = await Promise.all([loadReport(company.id, month, view), loadRevenueCheckSource(company.id, month)]);
-    return ok({ ...report, revenueCheck: source && buildRevenueCheck(source) });
+    return ok({ ...report, revenueCheck: source && buildRevenueCheck({ ...source, ledger: reportIncome(report, source.incomeAccounts) }) });
   });
 }
