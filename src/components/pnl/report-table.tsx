@@ -183,7 +183,20 @@ function SectionRows({ section, expanded, onToggle, ...shared }: SectionRowsProp
         />
       </tr>
       <MovementsRowOf {...shared} rowId={rowId} row={{ target: { sectionId: section.id }, name: section.name, sign, accountNames }} />
-      {expanded && section.accounts.map((account) => <AccountRows key={account.accountKey} {...shared} account={account} sign={sign} />)}
+      {expanded &&
+        section.accounts.map((account, i) => (
+          <Fragment key={account.accountKey}>
+            <AccountRows {...shared} account={account} sign={sign} />
+            {section.subtotal?.count === i + 1 && (
+              <tr className="font-medium">
+                <th scope="row" className={cn(LINE, STICKY, "bg-background py-2 pe-2 ps-9 text-start font-medium")}>
+                  {pnlCopy.totalPurchases}
+                </th>
+                <AmountCells columns={report.columns} cells={section.subtotal.cells} reportMonth={report.month} />
+              </tr>
+            )}
+          </Fragment>
+        ))}
     </tbody>
   );
 }

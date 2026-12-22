@@ -86,6 +86,8 @@ export interface ReportAccount {
 
 export interface ReportSection extends Omit<SectionInfo, "position"> {
   cells: Cell[];
+  /** A line in the middle of the section, adding up the first `count` accounts. */
+  subtotal: { count: number; cells: Cell[] } | null;
   accounts: ReportAccount[];
 }
 
@@ -104,6 +106,15 @@ const UNASSIGNED: SectionInfo = {
   position: Number.MAX_SAFE_INTEGER,
   defaultOpen: true,
 };
+
+/**
+ * Inside food cost: transfers between branches, opening and closing stock,
+ * inter-company purchases and petty cash. The same code in all seven companies.
+ * Reut wants the suppliers' purchases added up before these.
+ */
+const FOOD_SECTION = "food";
+const NOT_PURCHASES_SORT_CODE = 711;
+const isPurchase = (sortCode: number | null | undefined): boolean => sortCode !== NOT_PURCHASES_SORT_CODE;
 
 const toAgorot = (shekels: number): number => Math.round(shekels * 100);
 /** `+ 0` turns -0 into 0. */
@@ -238,7 +249,15 @@ export function buildReport(input: ReportInput): PnlReport {
         })),
       };
     });
-    return { ...section, cells: cells(addColumns(own.map((r) => r.amounts), width), sign), accounts: accounts.sort(bySortCodeThenName) };
+    accounts.sort(bySortCodeThenName);
+    const total = { ...section, cells: cells(addColumns(own.map((r) => r.amounts), width), sign) };
+    const purchases = own.filter((r) => isPurchase(r.info?.sortCode));
+    if (section.id !== FOOD_SECTION || purchases.length === 0 || purchases.length === own.length) return { ...total, accounts, subtotal: null };
+    return {
+      ...total,
+      accounts: [...accounts.filter((a) => isPurchase(a.sortCode)), ...accounts.filter((a) => !isPurchase(a.sortCode))],
+      subtotal: { count: purchases.length, cells: cells(addColumns(purchases.map((r) => r.amounts), width), sign) },
+    };
   });
 
   return {

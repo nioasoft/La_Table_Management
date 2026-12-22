@@ -88,6 +88,21 @@ describe("reportWorkbook", () => {
     expect(JSON.stringify(out)).not.toContain("לברר");
   });
 
+  it("writes the purchases line between the suppliers and the stock", () => {
+    const food = buildReport({
+      month: "2026-01", view: EXPORT_VIEW, flagUntil: "2026-12", settings: [],
+      sections: [{ id: "food", name: "עלות מזון", kind: "cost", position: 1, defaultOpen: false }],
+      sortCodeSections: new Map([[710, "food"], [711, "food"]]),
+      accounts: [
+        { accountKey: "ב", name: "בשר", displayName: null, sortCode: 710, sectionId: null },
+        { accountKey: "מ", name: "מלאי סגירה", displayName: null, sortCode: 711, sectionId: null },
+      ],
+      amounts: [{ accountKey: "ב", month: "2026-01", amount: -400 }, { accountKey: "מ", month: "2026-01", amount: 100 }],
+    });
+    const out = sheetOf(reportWorkbook(food, "א")).rows.slice(3, 7).map((r) => r.slice(0, 2));
+    expect(out).toEqual([["עלות מזון", 300], ["בשר", 400], ['סה"כ קניות', 400], ["מלאי סגירה", -100]]);
+  });
+
   it("never lets an account name run as a formula", () => {
     const tricky = buildReport({
       month: "2026-01", view: EXPORT_VIEW,
