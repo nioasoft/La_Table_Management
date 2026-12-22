@@ -41,6 +41,8 @@ export async function loadRevenueCheckSource(companyId: string, month: string): 
         clientCode: client.code,
         documentType: clientDocument.documentType,
         amount: clientDocument.totalAmount,
+        netAmount: clientDocument.netAmount,
+        invoiceNumber: clientDocument.invoiceNumber,
       })
       .from(clientDocument)
       .innerJoin(client, eq(client.id, clientDocument.clientId))
@@ -62,8 +64,18 @@ export async function loadRevenueCheckSource(companyId: string, month: string): 
       turnover:
         Number(netBase) > 0 ? { receipts: Number(receipts), tips: Number(tips), vatFactor: Number(grossBase) / Number(netBase) } : null,
     })),
-    documents: documents.flatMap(({ documentType, amount, ...d }) =>
-      amount === null ? [] : [{ ...d, side: documentType === "client_report" ? ("client" as const) : ("tabit" as const), amount: Number(amount) }]
+    documents: documents.flatMap(({ documentType, amount, netAmount, invoiceNumber, ...d }) =>
+      amount === null
+        ? []
+        : [
+            {
+              ...d,
+              side: documentType === "client_report" ? ("client" as const) : ("tabit" as const),
+              amount: Number(amount),
+              netAmount: netAmount === null ? null : Number(netAmount),
+              hasInvoice: Boolean(invoiceNumber),
+            },
+          ]
     ),
   };
 }
