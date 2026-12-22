@@ -275,12 +275,25 @@ describe("income against Tabit", () => {
 
   it("comes with the report, for the same company and month", async () => {
     h.revenue.loadRevenueCheckSource.mockResolvedValue({
-      ledger: 3000,
-      restaurants: [{ name: "דוגמה", turnover: { receipts: 1180, tips: 0, vatFactor: 1.18 } }],
+      incomeAccounts: ["הכנסות"],
+      restaurants: [{ name: "דוגמה", turnover: { receipts: 3540, tips: 0, vatFactor: 1.18 } }],
       documents: [],
     });
-    expect(await load()).toMatchObject({ gap: 2000, isOff: true });
+    expect(await load()).toMatchObject({ ledger: 1000, gap: -2000, isOff: true });
     expect(h.revenue.loadRevenueCheckSource).toHaveBeenCalledWith("c-1", "2026-11");
+  });
+
+  it("counts a manual amount, so a correction closes the gap", async () => {
+    h.data.loadReportSource.mockResolvedValue({
+      ...source,
+      settings: [{ accountKey: "הכנסות", month: "2026-11", manualAmount: 3000, checked: false, problem: false, note: null, ledgerAmount: 1000 }],
+    });
+    h.revenue.loadRevenueCheckSource.mockResolvedValue({
+      incomeAccounts: ["הכנסות"],
+      restaurants: [{ name: "דוגמה", turnover: { receipts: 3540, tips: 0, vatFactor: 1.18 } }],
+      documents: [],
+    });
+    expect(await load()).toMatchObject({ gap: 0, isOff: false });
   });
 
   it("is null for a company with no restaurant linked", async () => {
