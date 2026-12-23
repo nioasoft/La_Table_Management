@@ -27,7 +27,7 @@ const DEPARTMENTS: ReadonlyArray<Department & { pattern: RegExp }> = [
   { id: "trainees", name: "מתלמדים", pattern: /מתלמד/ },
   { id: "natanzon", name: "נתנזון", pattern: /נתנזון/ },
   // Accounts of the whole staff. The full name only: "שכר עבודה" also opens the name of every department's account.
-  { id: "general", name: "שכ\"ע כללי", pattern: /^(שכר עבודה|הוצאות מס מעסיקים|דלק)$|זקופות/ },
+  { id: "general", name: "שכ\"ע כללי", pattern: /^(שכר עבודה|הוצאות מס מעסיקים|הוצאות גמל|דלק)$|זקופות/ },
   // Their cost and the income from lending them to a sister company, so the line is the net cost.
   { id: "subcontractors", name: "שכ\"ע קבלני משנה", pattern: /קבלן|קבלני/ },
 ];
