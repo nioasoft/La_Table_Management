@@ -87,6 +87,7 @@ export const pnlCopy = {
   ytdColumn: (year: number) => `מצטבר ${year}`,
   monthRange: (from: string, to: string) => `${from} עד ${to}`,
   totalPurchases: 'סה"כ קניות',
+  totalRevenue: 'סה"כ הכנסות',
   totalExpenses: 'סה"כ הוצאות',
   profit: "רווח",
   inHashavshevet: (name: string) => `בחשבשבת: ${name}`,
