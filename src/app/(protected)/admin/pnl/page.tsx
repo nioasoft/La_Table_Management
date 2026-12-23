@@ -5,6 +5,7 @@ import { Suspense } from "react";
 
 import { ErrorNotice } from "@/components/hashavshevet/preview-notices";
 import { EmptyBlock, LoadingBlock, QueryBoundary } from "@/components/hashavshevet/query-boundary";
+import { CompanyChooser } from "@/components/pnl/company-chooser";
 import { RefreshStatus } from "@/components/pnl/refresh-status";
 import { ReportTable } from "@/components/pnl/report-table";
 import { ReportToolbar } from "@/components/pnl/report-toolbar";
@@ -12,7 +13,7 @@ import { RevenueCheckCard } from "@/components/pnl/revenue-check-card";
 import { useRefreshCompanies } from "@/components/pnl/use-refresh-companies";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { DEFAULT_VIEW, monthLabel, type ReportView } from "@/lib/pnl/months";
-import { usePnlCompanies, usePnlReport, viewParams, type PnlCompaniesDto } from "@/queries/pnl";
+import { usePnlCompanies, usePnlReport, viewParams, type PnlCompaniesDto, type PnlCompanyDto } from "@/queries/pnl";
 import { pnlMonthSchema, pnlViewSchema } from "@/schemas/pnl";
 
 const VIEW_KEY = "pnl.view";
@@ -36,12 +37,11 @@ function readView(params: URLSearchParams): ReportView {
 }
 
 /** Company, month and view live in the URL, so a report can be bookmarked and "back" works. */
-function useReportSelection(data: PnlCompaniesDto) {
+function useReportSelection(data: PnlCompaniesDto, company: PnlCompanyDto) {
   const params = useSearchParams();
   const pathname = usePathname();
   const router = useRouter();
 
-  const company = data.companies.find((c) => c.id === params.get("company")) ?? data.companies[0];
   const month = pnlMonthSchema.safeParse(params.get("month")).data ?? data.defaultMonth;
   const view = readView(params);
   const select = (change: { company?: string; month?: string; view?: ReportView }) => {
@@ -56,8 +56,8 @@ function useReportSelection(data: PnlCompaniesDto) {
   return { company, month, view, select };
 }
 
-function ReportScreen({ data }: { data: PnlCompaniesDto }) {
-  const { company, month, view, select } = useReportSelection(data);
+function ReportScreen({ data, company }: { data: PnlCompaniesDto; company: PnlCompanyDto }) {
+  const { month, view, select } = useReportSelection(data, company);
   const report = usePnlReport(company.id, month, view);
   const { run, progress } = useRefreshCompanies();
   const hasData = report.data?.columns.some((c) => c.hasData) ?? false;
@@ -104,10 +104,17 @@ function ReportScreen({ data }: { data: PnlCompaniesDto }) {
 
 function PnlScreen() {
   const companies = usePnlCompanies();
+  const params = useSearchParams();
+  const pathname = usePathname();
   if (companies.isPending) return <LoadingBlock label={pnlCopy.loading} />;
   if (companies.isError) return <ErrorNotice message={companies.error.message} onRefresh={() => companies.refetch()} actionLabel={pnlCopy.retry} />;
   if (companies.data.companies.length === 0) return <EmptyBlock title={pnlCopy.noCompanies} />;
-  return <ReportScreen data={companies.data} />;
+  const company = companies.data.companies.find((c) => c.id === params.get("company"));
+  if (!company) {
+    const hrefOf = (id: string) => `${pathname}?${new URLSearchParams({ ...Object.fromEntries(params), company: id }).toString()}`;
+    return <CompanyChooser companies={companies.data.companies} hrefOf={hrefOf} />;
+  }
+  return <ReportScreen data={companies.data} company={company} />;
 }
 
 /** Monthly P&L per franchisee company, from Hashavshevet's ledger. Needs the P&L permission, not a role. */
