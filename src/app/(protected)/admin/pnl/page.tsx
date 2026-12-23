@@ -94,7 +94,7 @@ function ReportScreen({ data }: { data: PnlCompaniesDto }) {
         {report.data && (
           <div key={`${company.id} ${month} ${JSON.stringify(view)}`} className="space-y-4">
             <RevenueCheckCard month={month} check={report.data.revenueCheck} />
-            <ReportTable companyId={company.id} report={report.data} canEdit={data.canEdit} />
+            <ReportTable companyId={company.id} report={report.data} canEdit={data.canEdit} outsideChecks={report.data.outsideChecks} />
           </div>
         )}
       </QueryBoundary>

@@ -19,8 +19,8 @@ interface SheetRow {
   label: string;
   cells: readonly Cell[];
   notes?: string;
-  /** An account under its section: grouped, and hidden when the section is folded. */
-  nested?: { hidden: boolean };
+  /** Under its section, or one deeper under its department: grouped, and hidden when what holds it is folded. */
+  nested?: { hidden: boolean; level: 1 | 2 };
 }
 
 /** Which months hold a number of Reut's. Her own notes stay on the screen: this file goes to the owners. */
@@ -28,8 +28,13 @@ const manualMonths = (report: PnlReport, cells: ReportSection["accounts"][number
   report.columns.flatMap((c, i) => (cells[i].mark === "manual" ? [pnlCopy.manualIn(monthLabel(c.months[0]))] : [])).join(", ");
 
 function sectionRows(report: PnlReport, section: ReportSection): SheetRow[] {
-  const nested = { hidden: !section.defaultOpen };
-  const accounts = section.accounts.map((a): SheetRow => ({ label: a.name, cells: a.cells, notes: manualMonths(report, a.cells), nested }));
+  const nested = { hidden: !section.defaultOpen, level: 1 } as const;
+  const accounts = section.accounts.flatMap((a, i): SheetRow[] => {
+    const row = { label: a.name, cells: a.cells, notes: manualMonths(report, a.cells) };
+    if (a.groupId === null) return [{ ...row, nested }];
+    const group = section.accounts[i - 1]?.groupId === a.groupId ? undefined : section.groups.find((g) => g.id === a.groupId);
+    return [...(group ? [{ label: group.name, cells: group.cells, nested }] : []), { ...row, nested: { hidden: true, level: 2 } }];
+  });
   if (section.subtotal) accounts.splice(section.subtotal.count, 0, { label: pnlCopy.totalPurchases, cells: section.subtotal.cells, nested });
   return [{ label: section.name, cells: section.cells }, ...accounts];
 }
@@ -70,7 +75,7 @@ export function reportWorkbook(report: PnlReport, companyName: string): Uint8Arr
   sheet["!cols"] = [{ wch: 34 }, ...report.columns.flatMap(() => [{ wch: 14 }, { wch: 8 }]), ...(hasNotes ? [{ wch: 40 }] : [])];
   sheet["!rows"] = [
     ...Array.from({ length: HEADER_ROWS }, () => ({})),
-    ...rows.map((row) => (row.nested ? { level: 1, hidden: row.nested.hidden } : {})),
+    ...rows.map((row) => (row.nested ? { level: row.nested.level, hidden: row.nested.hidden } : {})),
   ];
   // The section's own row sits above its accounts.
   sheet["!outline"] = { above: true };

@@ -20,6 +20,8 @@ interface ReviewBarProps {
   report: PnlReport;
   /** null = the section itself, not one of its accounts. */
   onPick: (sectionId: string, accountKey: string | null) => void;
+  /** She gave her verdict on the account: whatever was opened to look at it can close. */
+  onDone: (accountKey: string) => void;
 }
 
 interface Item {
@@ -77,7 +79,7 @@ function ItemChip({ item, canEdit, saving, onPick, onVerdict }: ItemChipProps) {
 }
 
 /** The report month's open flags in one place, also those inside folded sections. */
-export function ReviewBar({ companyId, canEdit, report, onPick }: ReviewBarProps) {
+export function ReviewBar({ companyId, canEdit, report, onPick, onDone }: ReviewBarProps) {
   const save = useSavePnlCell(companyId);
   const column = report.columns.findIndex((c) => c.key === report.month);
   const items = report.sections.flatMap((section) =>
@@ -109,7 +111,13 @@ export function ReviewBar({ companyId, canEdit, report, onPick }: ReviewBarProps
             problem: verdict === "problem",
             note: item.cell.note,
           },
-          { onSuccess: () => toast.success(pnlCopy.saved), onError: (err) => toast.error(err.message) }
+          {
+            onSuccess: () => {
+              toast.success(pnlCopy.saved);
+              onDone(item.accountKey);
+            },
+            onError: (err) => toast.error(err.message),
+          }
         )
       }
     />

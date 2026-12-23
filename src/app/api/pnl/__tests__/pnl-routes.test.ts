@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
     saveAccountSetting: vi.fn(),
     saveSectionTarget: vi.fn(),
     saveCell: vi.fn(),
+    listOutsideChecks: vi.fn(),
+    saveOutsideCheck: vi.fn(),
   },
   revenue: { loadRevenueCheckSource: vi.fn() },
   refreshCompany: vi.fn(),
@@ -38,6 +40,7 @@ vi.mock("@/lib/pnl/refresh", () => ({ refreshCompany: h.refreshCompany }));
 
 import { GET as getAccess } from "@/app/api/pnl/access/route";
 import { PUT as putCell } from "@/app/api/pnl/companies/[id]/cells/route";
+import { PUT as putOutsideCheck } from "@/app/api/pnl/companies/[id]/outside-check/route";
 import { GET as exportReport } from "@/app/api/pnl/companies/[id]/export/route";
 import { GET as getMovements } from "@/app/api/pnl/companies/[id]/movements/route";
 import { POST as postRefresh } from "@/app/api/pnl/companies/[id]/refresh/route";
@@ -73,6 +76,7 @@ beforeEach(() => {
   h.data.saveAccountSetting.mockResolvedValue(true);
   h.data.saveSectionTarget.mockResolvedValue(true);
   h.data.saveCell.mockResolvedValue(true);
+  h.data.listOutsideChecks.mockResolvedValue([]);
   h.refreshCompany.mockResolvedValue({ kind: "ok", movements: 1, accounts: 1, summary: {} });
 });
 
@@ -86,6 +90,7 @@ const cellBody = { accountKey: "ניהול", month: "2026-11", manualAmount: -35
 const writes: Array<[string, (id?: string) => Promise<Response>]> = [
   ["refresh", (id) => postRefresh(send("POST", "/companies/x/refresh", { month: "2026-11" }), ctx(id))],
   ["sort code", (id) => patchSettings(send("PATCH", "/companies/x/settings", { sortCode: 745, sectionId: "rent" }), ctx(id))],
+  ["outside check", (id) => putOutsideCheck(send("PUT", "/companies/x/outside-check", { sectionId: "food", month: "2026-11", checked: true }), ctx(id))],
   ["cell", (id) => putCell(send("PUT", "/companies/x/cells", cellBody), ctx(id))],
 ];
 const noDataTouched = () => {
@@ -268,6 +273,26 @@ describe("cells", () => {
       expect(h.data.saveCell).not.toHaveBeenCalled();
     }
   );
+});
+
+describe("checked in outside software", () => {
+  const body = { sectionId: "food", month: "2026-11", checked: true };
+  it("saves the tick for this company, by this user", async () => {
+    expect((await putOutsideCheck(send("PUT", "/companies/x/outside-check", body), ctx())).status).toBe(200);
+    expect(h.data.saveOutsideCheck).toHaveBeenCalledWith("c-1", body, "u-1");
+  });
+
+  it.each([{ ...body, sectionId: "rent" }, { ...body, month: "2026-13" }, { ...body, checked: "yes" }])("rejects %j", async (bad) => {
+    expect((await putOutsideCheck(send("PUT", "/companies/x/outside-check", bad), ctx())).status).toBe(400);
+    expect(h.data.saveOutsideCheck).not.toHaveBeenCalled();
+  });
+
+  it("comes with the report of the same month", async () => {
+    h.data.listOutsideChecks.mockResolvedValue(["labor"]);
+    const res = await getReport(get("/companies/x/report?month=2026-11"), ctx());
+    expect((await json(res)).data?.outsideChecks).toEqual(["labor"]);
+    expect(h.data.listOutsideChecks).toHaveBeenCalledWith("c-1", "2026-11");
+  });
 });
 
 describe("income against Tabit", () => {

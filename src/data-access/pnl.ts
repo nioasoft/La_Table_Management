@@ -8,6 +8,7 @@ import {
   pnlAccountSetting,
   pnlCell,
   pnlMovement,
+  pnlOutsideCheck,
   pnlRefresh,
   pnlSection,
   pnlSectionTarget,
@@ -16,7 +17,7 @@ import {
 import { sectionResolver, type ReportInput, type SectionInfo } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
 import type { PnlCompany, PnlRefreshStore, RefreshSummary } from "@/lib/pnl/refresh";
-import type { PnlAccountSetting, PnlCellSetting, PnlSectionTarget, PnlSortCodeSection } from "@/schemas/pnl";
+import type { PnlAccountSetting, PnlCellSetting, PnlOutsideCheck, PnlSectionTarget, PnlSortCodeSection } from "@/schemas/pnl";
 
 /**
  * Persistence of the P&L report. Callers check the P&L permission; every query is scoped to one company.
@@ -376,6 +377,25 @@ export async function saveCell(companyId: string, setting: PnlCellSetting, userI
     .values({ companyId, accountKey, month, ...values })
     .onConflictDoUpdate({ target: [pnlCell.companyId, pnlCell.accountKey, pnlCell.month], set: values });
   return true;
+}
+
+/** The sections Reut ticked for the month. */
+export async function listOutsideChecks(companyId: string, month: string): Promise<string[]> {
+  const rows = await database
+    .select({ sectionId: pnlOutsideCheck.sectionId })
+    .from(pnlOutsideCheck)
+    .where(and(eq(pnlOutsideCheck.companyId, companyId), eq(pnlOutsideCheck.month, month)));
+  return rows.map((r) => r.sectionId);
+}
+
+export async function saveOutsideCheck(companyId: string, { sectionId, month, checked }: PnlOutsideCheck, userId: string): Promise<void> {
+  if (checked) {
+    await database.insert(pnlOutsideCheck).values({ companyId, sectionId, month, checkedBy: userId, checkedAt: new Date() }).onConflictDoNothing();
+    return;
+  }
+  await database
+    .delete(pnlOutsideCheck)
+    .where(and(eq(pnlOutsideCheck.companyId, companyId), eq(pnlOutsideCheck.sectionId, sectionId), eq(pnlOutsideCheck.month, month)));
 }
 
 /** false = the company has no such account, or no such section. */

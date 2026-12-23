@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { listOutsideChecks } from "@/data-access/pnl";
 import { loadRevenueCheckSource } from "@/data-access/pnl-revenue-check";
 import { invalidBody } from "@/lib/hashavshevet/route-helpers";
 import { loadReport } from "@/lib/pnl/load-report";
@@ -13,7 +14,12 @@ export async function GET(request: NextRequest, context: CompanyRouteContext): P
     const query = pnlReportQuerySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
     if (!query.success) return invalidBody(query.error);
     const { month, ...view } = query.data;
-    const [report, source] = await Promise.all([loadReport(company.id, month, view), loadRevenueCheckSource(company.id, month)]);
-    return ok({ ...report, revenueCheck: source && buildRevenueCheck({ ...source, ledger: reportIncome(report, source.incomeAccounts) }) });
+    const [report, source, outsideChecks] = await Promise.all([
+      loadReport(company.id, month, view),
+      loadRevenueCheckSource(company.id, month),
+      listOutsideChecks(company.id, month),
+    ]);
+    const revenueCheck = source && buildRevenueCheck({ ...source, ledger: reportIncome(report, source.incomeAccounts) });
+    return ok({ ...report, revenueCheck, outsideChecks });
   });
 }

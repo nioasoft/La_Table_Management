@@ -1,3 +1,4 @@
+import { departmentOf, LABOR_SECTION, type Department } from "./departments";
 import { flagOf, historyOf, type CellFlag } from "./flags";
 import { reportColumns, type ColumnSpec, type ReportView } from "./months";
 
@@ -69,6 +70,10 @@ export interface Cell {
   share: number | null;
 }
 
+/** What still waits for Reut, loudest first. */
+const OPEN_FLAGS = ["problem", "missing", "jump"] as const;
+export type OpenFlag = (typeof OPEN_FLAGS)[number];
+
 /** A month's amount of one account, with what Reut should know about it. Amounts are in the shown sign. */
 export interface AccountCell extends Cell {
   /** Red, yellow, blue, grey on the screen. */
@@ -86,7 +91,15 @@ export interface ReportAccount {
   /** Hashavshevet's name, only when the shown one differs. */
   originalName: string | null;
   sortCode: number | null;
+  /** The department line it sits under. */
+  groupId: string | null;
   cells: AccountCell[];
+}
+
+/** One line for several accounts of a section that belong together. */
+export interface ReportGroup extends Department {
+  /** `flag`: the loudest thing to look at among its accounts. */
+  cells: Array<Cell & { flag: OpenFlag | null }>;
 }
 
 export interface ReportSection extends Omit<SectionInfo, "position"> {
@@ -96,6 +109,8 @@ export interface ReportSection extends Omit<SectionInfo, "position"> {
   /** A line in the middle of the section, adding up the first `count` accounts. */
   subtotal: { count: number; cells: Cell[] } | null;
   accounts: ReportAccount[];
+  /** In the order they are shown; each one's accounts follow one another in `accounts`. */
+  groups: ReportGroup[];
 }
 
 export interface PnlReport {
@@ -177,6 +192,17 @@ class Amounts {
 const bySortCodeThenName = (a: ReportAccount, b: ReportAccount): number =>
   (a.sortCode ?? Infinity) - (b.sortCode ?? Infinity) || a.name.localeCompare(b.name, "he");
 
+/** Brings each department's accounts together, at the place of its first one. */
+function byDepartment(accounts: readonly ReportAccount[]): ReportAccount[] {
+  const first = new Map<string, number>();
+  accounts.forEach((a, i) => a.groupId !== null && !first.has(a.groupId) && first.set(a.groupId, i));
+  const placeOf = (a: ReportAccount, i: number) => (a.groupId === null ? i : (first.get(a.groupId) ?? i));
+  return accounts
+    .map((account, i) => ({ account, i, place: placeOf(account, i) }))
+    .sort((a, b) => a.place - b.place || a.i - b.i)
+    .map(({ account }) => account);
+}
+
 interface Row {
   accountKey: string;
   info: AccountInfo | undefined;
@@ -254,6 +280,7 @@ export function buildReport(input: ReportInput): PnlReport {
         name,
         originalName: name === original ? null : original,
         sortCode: info?.sortCode ?? null,
+        groupId: section.id === LABOR_SECTION ? (departmentOf(original)?.id ?? null) : null,
         cells: cells(amounts, sign).map((cell, i) => ({
           ...cell,
           ...marks[i],
@@ -265,8 +292,21 @@ export function buildReport(input: ReportInput): PnlReport {
     accounts.sort(bySortCodeThenName);
     const sectionCells = cells(addColumns(own.map((r) => r.amounts), width), sign);
     const target = section.target ?? null;
+    const ordered = byDepartment(accounts);
+    const groups = [...new Set(ordered.flatMap((a) => a.groupId ?? []))].map((id): ReportGroup => {
+      const members = own.filter((r) => ordered.some((a) => a.groupId === id && a.accountKey === r.accountKey));
+      return {
+        id,
+        name: departmentOf(members[0].info?.name ?? members[0].accountKey)?.name ?? id,
+        cells: cells(addColumns(members.map((r) => r.amounts), width), sign).map((cell, i) => ({
+          ...cell,
+          flag: OPEN_FLAGS.find((flag) => members.some((r) => r.marks[i].mark === flag)) ?? null,
+        })),
+      };
+    });
     const total = {
       ...section,
+      groups,
       cells: sectionCells,
       // Today's target says nothing about last year, and an unfinished month is still missing its costs.
       overTarget: columns.map(
@@ -274,7 +314,7 @@ export function buildReport(input: ReportInput): PnlReport {
       ),
     };
     const purchases = own.filter((r) => isPurchase(r.info?.sortCode));
-    if (section.id !== FOOD_SECTION || purchases.length === 0 || purchases.length === own.length) return { ...total, accounts, subtotal: null };
+    if (section.id !== FOOD_SECTION || purchases.length === 0 || purchases.length === own.length) return { ...total, accounts: ordered, subtotal: null };
     return {
       ...total,
       accounts: [...accounts.filter((a) => isPurchase(a.sortCode)), ...accounts.filter((a) => !isPurchase(a.sortCode))],
