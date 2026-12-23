@@ -38,6 +38,9 @@ function CloseButton({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Runs when the list appears. A row low on the screen opens it below the fold, where its last lines and total are not seen. */
+const bringIntoView = (list: HTMLDivElement | null) => list?.scrollIntoView({ block: "nearest", inline: "nearest" });
+
 /** The ledger movements behind one cell. They add up to the number in it. */
 export function MovementsPanel({ companyId, row, column, onClose }: MovementsPanelProps) {
   const { target, name, sign, accountNames } = row;
@@ -66,7 +69,8 @@ export function MovementsPanel({ companyId, row, column, onClose }: MovementsPan
   const columns = pnlCopy.movementColumns;
   const total = data.reduce((cents, m) => cents + Math.round(m.amount * 100), 0) / 100;
   return (
-    <div className="max-h-96 max-w-3xl overflow-auto overscroll-contain rounded-md border bg-background">
+    // At its end the wheel goes on to the page. Never taller than the screen.
+    <div ref={bringIntoView} className="max-h-[min(24rem,calc(100dvh-6rem))] max-w-3xl scroll-my-4 overflow-auto rounded-md border bg-background">
       <table className="w-full text-sm">
         <caption className="border-b px-3 py-2 text-start font-medium">
           <span className="flex items-center justify-between gap-4">
