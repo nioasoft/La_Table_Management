@@ -19,9 +19,24 @@ describe("parseLedgerRows", () => {
       reference1: "2151",
       reference2: "7",
       details: "חשבונית",
+      counterKey: null,
+      counterName: null,
       amount: -1200.5,
       isYearClosing: false,
     });
+  });
+
+  it.each([
+    ["חשבון נגדי", "שם חשבון נגדי"],
+    ["מפתח חשבון נגדי", "שם נגדי "],
+  ])("reads the counter account from the columns %s and %s", (key, name) => {
+    const [m] = parseLedgerRows([{ ...ledgerRow({ key: "גז", valueDate: "2026-10-01", amount: -1 }), [name]: "ספק גז ", [key]: 3001 }]);
+    expect(m).toMatchObject({ accountKey: "גז", counterKey: "3001", counterName: "ספק גז" });
+  });
+
+  it("leaves the counter account of a compound entry empty", () => {
+    const [m] = parseLedgerRows([{ ...ledgerRow({ key: "גז", valueDate: "2026-10-01", amount: -1 }), "חשבון נגדי": "", "שם חשבון נגדי": null }]);
+    expect(m).toMatchObject({ counterKey: null, counterName: null });
   });
 
   it("keeps the first day of a month in that month", () => {

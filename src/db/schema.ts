@@ -4631,6 +4631,9 @@ export const pnlMovement = pgTable(
     reference1: text("reference1"),
     reference2: text("reference2"),
     details: text("details"),
+    /** The other side of the entry. Blank on compound entries, and on rows pulled before the report had it. */
+    counterKey: text("counter_key"),
+    counterName: text("counter_name"),
     /** Hashavshevet's sign: income positive, expense negative. */
     amount: decimal("amount", { precision: 14, scale: 2 }).notNull(),
   },

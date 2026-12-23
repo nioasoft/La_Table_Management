@@ -71,6 +71,7 @@ export function MovementsPanel({ companyId, row, column, approvedMonth, onClose 
   }
 
   const columns = pnlCopy.movementColumns;
+  const hasCounter = data.some((m) => m.counterAccount !== null);
   const total = data.reduce((cents, m) => cents + Math.round(m.amount * 100), 0) / 100;
   return (
     // Never taller than the screen. Only the rows scroll: the way to close it and the total stay in sight.
@@ -87,6 +88,7 @@ export function MovementsPanel({ companyId, row, column, approvedMonth, onClose 
               {accountNames && <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.account}</th>}
               <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.reference}</th>
               <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.details}</th>
+              {hasCounter && <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.counterAccount}</th>}
               <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.amount}</th>
             </tr>
           </thead>
@@ -106,13 +108,14 @@ export function MovementsPanel({ companyId, row, column, approvedMonth, onClose 
                   <bdi>{[m.reference1, m.reference2].filter(Boolean).join(" / ")}</bdi>
                 </td>
                 <td className="px-3 py-1.5"><bdi>{m.details}</bdi></td>
+                {hasCounter && <td className="px-3 py-1.5"><bdi>{m.counterAccount}</bdi></td>}
                 <td className="px-3 py-1.5 text-start tabular-nums"><span dir="ltr">{formatExact(sign * m.amount)}</span></td>
               </tr>
             ))}
           </tbody>
           <tfoot className="sticky bottom-0 bg-background [&_td]:shadow-[inset_0_1px_0_var(--color-border)]">
             <tr className="font-medium">
-              <td colSpan={accountNames ? 4 : 3} className="px-3 py-1.5">
+              <td colSpan={3 + (accountNames ? 1 : 0) + (hasCounter ? 1 : 0)} className="px-3 py-1.5">
                 <span className="flex items-center justify-between gap-4">
                   {pnlCopy.movementsTotal}
                   {/* The one at the top leaves the screen when the page itself is scrolled down. */}
