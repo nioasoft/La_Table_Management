@@ -76,7 +76,7 @@ function AccountRows({ account, sign, ...shared }: SharedProps & { account: Repo
   const isOpen = open?.rowId === rowId;
   return (
     <>
-      <tr className="hover:bg-muted/40">
+      <tr data-account={account.accountKey} className="hover:bg-muted/40">
         <th scope="row" className={cn(LINE, STICKY, "bg-background py-1.5 pe-2 text-start font-normal", account.groupId === null ? "ps-9" : "ps-14")}>
           {/* Closes whichever month is open; opens the report's own month. */}
           <button

@@ -9,6 +9,7 @@ import { columnLabel } from "@/lib/pnl/columns";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { cn } from "@/lib/utils";
 
+import { AccountSearch } from "./account-search";
 import { AmountCells, LINE, STICKY, type OpenCell } from "./amount-cells";
 import { MarkLegend, VIEWER_MARKS } from "./cell-mark";
 import { ReviewBar } from "./review-bar";
@@ -122,8 +123,24 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
     // On a phone the table opens on its oldest month; a viewer came for the approved one.
     if (approvedMonth) scroller.current?.querySelector(`[data-month="${approvedMonth}"]`)?.scrollIntoView({ inline: "nearest", block: "nearest" });
   }, [approvedMonth]);
+  /** The account a search just opened. A new object each time, so finding the same one again scrolls again. */
+  const [found, setFound] = useState<{ accountKey: string } | null>(null);
+  useEffect(() => {
+    if (!found) return;
+    const rows = scroller.current?.querySelectorAll<HTMLElement>("[data-account]") ?? [];
+    [...rows].find((row) => row.dataset.account === found.accountKey)?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [found]);
   return (
     <div className="space-y-3">
+      {!approvedMonth && (
+        <AccountSearch
+          report={report}
+          onPick={({ sectionId, accountKey }) => {
+            pick(sectionId, accountKey);
+            setFound({ accountKey });
+          }}
+        />
+      )}
       {/* The to-do list is the office's. A viewer sees the marks in the table. */}
       {!approvedMonth && <ReviewBar companyId={companyId} canEdit={canEdit} report={report} onPick={pick} onDone={done} />}
       <MarkLegend marks={approvedMonth ? VIEWER_MARKS : undefined} />
@@ -134,7 +151,8 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
         </Button>
         <p className="text-sm text-muted-foreground">{approvedMonth ? pnlCopy.viewerHint : pnlCopy.movementsHint}</p>
       </div>
-      <div ref={scroller} className="w-fit max-w-full overflow-x-auto rounded-lg border" tabIndex={0} role="region" aria-label={pnlCopy.pageTitle}>
+      {/* relative: keeps the screen-reader texts inside, or they widen the whole page on a phone. */}
+      <div ref={scroller} className="relative w-fit max-w-full overflow-x-auto rounded-lg border" tabIndex={0} role="region" aria-label={pnlCopy.pageTitle}>
         <table className="border-separate border-spacing-0 text-sm">
           <thead>
             <HeaderRow report={report} />

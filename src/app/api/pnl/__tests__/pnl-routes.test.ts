@@ -48,6 +48,7 @@ import { POST as postRefresh } from "@/app/api/pnl/companies/[id]/refresh/route"
 import { GET as getReport } from "@/app/api/pnl/companies/[id]/report/route";
 import { PATCH as patchSettings, GET as getSettings } from "@/app/api/pnl/companies/[id]/settings/route";
 import { GET as listCompanies } from "@/app/api/pnl/companies/route";
+import { GET as getOverview } from "@/app/api/pnl/overview/route";
 import { addMonths } from "@/lib/pnl/months";
 
 const ctx = (id = "c-1") => ({ params: Promise.resolve({ id }) });
@@ -117,6 +118,23 @@ describe("P&L routes: who may call them", () => {
     h.rights = { view: true, edit: false };
     expect((await call()).status).toBe(403);
     noDataTouched();
+  });
+
+  it("the comparison is only for whoever manages the report: a viewer is refused, and nothing is read", async () => {
+    for (const [rights, status] of [[null, 401], [{ view: true, edit: false }, 403]] as const) {
+      h.rights = rights;
+      expect((await getOverview(get("/overview?month=2026-11"))).status).toBe(status);
+    }
+    noDataTouched();
+  });
+
+  it("the comparison reads every company, for a valid month only", async () => {
+    expect((await getOverview(get("/overview?month=2026-13"))).status).toBe(400);
+    noDataTouched();
+    h.data.listPnlCompanies.mockResolvedValue([{ id: "c-1", nameHe: "א" }, { id: "c-2", nameHe: "ב" }]);
+    const body = await json(await getOverview(get("/overview?month=2026-11")));
+    expect(body.data?.companies).toEqual([{ id: "c-1", name: "א", hasData: true }, { id: "c-2", name: "ב", hasData: true }]);
+    expect(h.data.loadReportSource.mock.calls).toEqual([["c-1", ["2026-11"]], ["c-2", ["2026-11"]]]);
   });
 
   it("the company list is closed without the module", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Download, Loader2, RefreshCw, Settings } from "lucide-react";
+import { Columns3, Download, Loader2, RefreshCw, Settings } from "lucide-react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -8,13 +8,11 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { shortCompanyName } from "@/lib/debt-aging/copy";
 import { pnlCopy } from "@/lib/pnl/copy";
-import { addMonths, monthLabel, type ReportView } from "@/lib/pnl/months";
+import type { ReportView } from "@/lib/pnl/months";
 import { exportUrl, viewParams, type PnlCompanyDto } from "@/queries/pnl";
 
 import { ColumnPicker } from "./column-picker";
-
-/** Two years back: what a refresh of the current year brings. */
-const MONTHS_BACK = 23;
+import { MonthPicker } from "./month-picker";
 
 interface ReportToolbarProps {
   companies: readonly PnlCompanyDto[];
@@ -33,47 +31,18 @@ interface ReportToolbarProps {
   onRefreshAll: () => void;
 }
 
-function MonthPicker({ month, defaultMonth, onMonth }: Pick<ReportToolbarProps, "month" | "defaultMonth" | "onMonth">) {
-  const newest = addMonths(defaultMonth, 1);
-  const recent = Array.from({ length: MONTHS_BACK + 1 }, (_, i) => addMonths(newest, -i));
-  const months = recent.includes(month) ? recent : [...recent, month];
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor="pnl-month">{pnlCopy.month}</Label>
-      <div className="flex items-center gap-1">
-        <Button variant="outline" size="icon" aria-label={pnlCopy.previousMonth} onClick={() => onMonth(addMonths(month, -1))}>
-          <ChevronRight aria-hidden="true" />
-        </Button>
-        <Select dir="rtl" value={month} onValueChange={onMonth}>
-          <SelectTrigger id="pnl-month" className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {months.map((m) => (
-              <SelectItem key={m} value={m}>
-                {monthLabel(m)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label={pnlCopy.nextMonth}
-          disabled={month >= newest}
-          onClick={() => onMonth(addMonths(month, 1))}
-        >
-          <ChevronLeft aria-hidden="true" />
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function ReportActions(props: ReportToolbarProps) {
   const { company, month, view, canEdit, progress, hasData } = props;
   return (
     <div className="ms-auto flex flex-wrap items-center gap-2">
+      {canEdit && (
+        <Button variant="ghost" asChild>
+          <Link href={`/admin/pnl/overview?month=${month}`}>
+            <Columns3 aria-hidden="true" />
+            {pnlCopy.overviewTitle}
+          </Link>
+        </Button>
+      )}
       {canEdit && (
         <Button variant="ghost" asChild>
           {/* The month and view come back with "back to report". */}
