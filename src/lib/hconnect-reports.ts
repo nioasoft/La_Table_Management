@@ -94,6 +94,11 @@ export function classifyReportReply(httpStatus: number, text: string): ReportOut
   return { kind: "error", message: `HTTP ${httpStatus}: ${err}` };
 }
 
+/** Column names only, never values: shows in the log when a report's definition changed in Hashavshevet. */
+export function fieldNames(rows: readonly unknown[]): string[] {
+  return [...new Set(rows.flatMap((r) => (r !== null && typeof r === "object" ? Object.keys(r) : [])))];
+}
+
 export async function runReport(
   company: string,
   def: ReportDefinition,
@@ -122,6 +127,7 @@ export async function runReport(
       company,
       kind: outcome.kind,
       rows: outcome.kind === "ok" ? outcome.rows.length : undefined,
+      fields: outcome.kind === "ok" ? fieldNames(outcome.rows) : undefined,
       httpStatus,
       latencyMs: Date.now() - started,
     })
