@@ -26,6 +26,8 @@ interface MovementsPanelProps {
   companyId: string;
   row: MovementsRow;
   column: ColumnSpec & { hasData: boolean };
+  /** For a view-only user: the approved month whose copy is read. */
+  approvedMonth?: string;
   onClose: () => void;
 }
 
@@ -39,10 +41,10 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 }
 
 /** The ledger movements behind one cell. They add up to the number in it. */
-export function MovementsPanel({ companyId, row, column, onClose }: MovementsPanelProps) {
+export function MovementsPanel({ companyId, row, column, approvedMonth, onClose }: MovementsPanelProps) {
   const { target, name, sign, accountNames } = row;
   const range = { from: column.months[0], to: column.months[column.months.length - 1] };
-  const { data, isPending, isError, refetch } = usePnlMovements(companyId, { ...target, ...range });
+  const { data, isPending, isError, refetch } = usePnlMovements(companyId, { ...target, ...range }, approvedMonth);
   const title = pnlCopy.movementsTitle(name, columnLabel(column));
 
   if (isPending) {

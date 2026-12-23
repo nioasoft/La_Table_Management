@@ -17,6 +17,9 @@ export const ABOVE_TARGET_STYLE = MARK_STYLE.missing;
 
 const MARKS: readonly Mark[] = ["missing", "jump", "problem", "manual", "checked"];
 
+/** A viewer is not told what Reut already checked. */
+export const VIEWER_MARKS: readonly Mark[] = MARKS.filter((m) => m !== "checked");
+
 export function MarkTag({ mark, className }: { mark: Mark; className?: string }) {
   return (
     <span title={pnlCopy.markHints[mark]} className={cn("rounded px-1.5 py-0.5 text-xs font-medium", MARK_STYLE[mark], className)}>
@@ -25,10 +28,10 @@ export function MarkTag({ mark, className }: { mark: Mark; className?: string })
   );
 }
 
-export function MarkLegend() {
+export function MarkLegend({ marks = MARKS }: { marks?: readonly Mark[] }) {
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      {MARKS.map((mark) => (
+      {marks.map((mark) => (
         <li key={mark} className="flex items-center gap-1.5">
           <MarkTag mark={mark} />
           {pnlCopy.markHints[mark]}

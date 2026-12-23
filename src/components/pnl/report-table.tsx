@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronsDownUp } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { Cell, PnlReport, ReportSection } from "@/lib/pnl/build-report";
@@ -10,7 +10,7 @@ import { pnlCopy } from "@/lib/pnl/copy";
 import { cn } from "@/lib/utils";
 
 import { AmountCells, LINE, STICKY, type OpenCell } from "./amount-cells";
-import { MarkLegend } from "./cell-mark";
+import { MarkLegend, VIEWER_MARKS } from "./cell-mark";
 import { ReviewBar } from "./review-bar";
 import { accountRowId, groupRowId, SectionRows } from "./section-rows";
 
@@ -39,6 +39,7 @@ function HeaderRow({ report }: { report: PnlReport }) {
       {report.columns.map((column) => (
         <th
           key={column.key}
+          data-month={column.key}
           scope="col"
           colSpan={2}
           className={cn(
@@ -109,23 +110,31 @@ interface ReportTableProps {
   canEdit: boolean;
   /** Sections ticked as checked in outside software. */
   outsideChecks: readonly string[];
+  /** Set for a view-only user: the approved month they are reading. */
+  approvedMonth?: string;
 }
 
 /** Sections fold into one row; any amount opens the movements behind it. */
-export function ReportTable({ companyId, report, canEdit, outsideChecks }: ReportTableProps) {
+export function ReportTable({ companyId, report, canEdit, outsideChecks, approvedMonth }: ReportTableProps) {
   const { open, setOpen, isExpanded, isGroupExpanded, toggle, isAllClosed, closeAll, pick, done } = useFolding(report);
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // On a phone the table opens on its oldest month; a viewer came for the approved one.
+    if (approvedMonth) scroller.current?.querySelector(`[data-month="${approvedMonth}"]`)?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [approvedMonth]);
   return (
     <div className="space-y-3">
-      <ReviewBar companyId={companyId} canEdit={canEdit} report={report} onPick={pick} onDone={done} />
-      <MarkLegend />
+      {/* The to-do list is the office's. A viewer sees the marks in the table. */}
+      {!approvedMonth && <ReviewBar companyId={companyId} canEdit={canEdit} report={report} onPick={pick} onDone={done} />}
+      <MarkLegend marks={approvedMonth ? VIEWER_MARKS : undefined} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button type="button" size="sm" variant="outline" disabled={isAllClosed} onClick={closeAll}>
           <ChevronsDownUp aria-hidden="true" />
           {pnlCopy.closeAll}
         </Button>
-        <p className="text-sm text-muted-foreground">{pnlCopy.movementsHint}</p>
+        <p className="text-sm text-muted-foreground">{approvedMonth ? pnlCopy.viewerHint : pnlCopy.movementsHint}</p>
       </div>
-      <div className="w-fit max-w-full overflow-x-auto rounded-lg border" tabIndex={0} role="region" aria-label={pnlCopy.pageTitle}>
+      <div ref={scroller} className="w-fit max-w-full overflow-x-auto rounded-lg border" tabIndex={0} role="region" aria-label={pnlCopy.pageTitle}>
         <table className="border-separate border-spacing-0 text-sm">
           <thead>
             <HeaderRow report={report} />
@@ -142,6 +151,7 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks }: Repor
               companyId={companyId}
               canEdit={canEdit}
               report={report}
+              approvedMonth={approvedMonth}
               open={open}
               onOpen={setOpen}
               onDone={done}

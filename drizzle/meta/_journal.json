@@ -330,6 +330,13 @@
       "when": 1798010000000,
       "tag": "0083_pnl_outside_check",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798015000000,
+      "tag": "0084_pnl_viewers",
+      "breakpoints": true
     }
   ]
 }

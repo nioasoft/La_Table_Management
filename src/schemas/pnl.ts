@@ -21,6 +21,15 @@ export const pnlViewSchema = z.object({
 
 export const pnlReportQuerySchema = pnlViewSchema.extend({ month: pnlMonthSchema });
 
+/** An approved month, for its viewers. */
+export const pnlViewerReportQuerySchema = z.object({ month: pnlMonthSchema });
+
+/** Approves a month for its viewers, or hides it from them again. */
+export const pnlPublicationSchema = z.object({ month: pnlMonthSchema, approved: z.boolean() }).strict();
+
+/** The restaurants a view-only user may see. */
+export const userCompaniesSchema = z.object({ companyIds: z.array(z.string().min(1).max(100)).max(100) }).strict();
+
 /** One account, or every account of a section, over the months of one column. */
 export const pnlMovementsQuerySchema = z
   .object({
@@ -96,4 +105,5 @@ export type PnlSectionTarget = z.infer<typeof pnlSectionTargetSchema>;
 export type PnlAccountSetting = z.infer<typeof pnlAccountSettingSchema>;
 export type PnlCellSetting = z.infer<typeof pnlCellSchema>;
 export type PnlOutsideCheck = z.infer<typeof pnlOutsideCheckSchema>;
+export type PnlPublicationChange = z.infer<typeof pnlPublicationSchema>;
 export type PnlSettingsPatch = z.input<typeof pnlSettingsPatchSchema>;

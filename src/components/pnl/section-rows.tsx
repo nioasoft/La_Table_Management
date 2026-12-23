@@ -19,6 +19,8 @@ interface SharedProps {
   companyId: string;
   canEdit: boolean;
   report: PnlReport;
+  /** Set for a view-only user: the approved month they are reading. */
+  approvedMonth?: string;
   open: OpenCell | null;
   onOpen: (cell: OpenCell | null) => void;
   /** An account was saved: what was opened for it closes. */
@@ -30,6 +32,7 @@ function MovementsRowOf({
   companyId,
   canEdit,
   report,
+  approvedMonth,
   open,
   onOpen,
   onDone,
@@ -44,7 +47,7 @@ function MovementsRowOf({
     <tr>
       <td colSpan={1 + report.columns.length * 2} className={cn(LINE, "bg-muted/40 p-0")}>
         <div className="sticky start-0 flex w-fit max-w-[calc(100vw-4rem)] flex-wrap items-start gap-3 p-3 sm:ps-9">
-          <MovementsPanel companyId={companyId} row={row} column={column} onClose={() => onOpen(null)} />
+          <MovementsPanel companyId={companyId} row={row} column={column} approvedMonth={approvedMonth} onClose={() => onOpen(null)} />
           {canEdit && account && column.kind === "month" && (
             <CellEditor
               // A save reloads the report: the form restarts from what was saved.
@@ -143,7 +146,7 @@ function SectionRow({ section, isCheckedOutside, expanded, onToggle, ...shared }
           <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.target(formatTarget(section.target))}</p>
         )}
         {checkedElsewhere && <OutsideCheck companyId={companyId} sectionId={checkedElsewhere} month={report.month} checked={isCheckedOutside} />}
-        {isUnassigned && <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.unassignedHint}</p>}
+        {isUnassigned && canEdit && <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.unassignedHint}</p>}
       </th>
       <AmountCells
         columns={report.columns}

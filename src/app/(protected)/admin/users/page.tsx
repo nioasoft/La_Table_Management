@@ -52,6 +52,8 @@ import {
 } from "lucide-react";
 import type { User, UserRole, UserStatus } from "@/db/schema";
 import { PermissionsEditor } from "@/components/permissions-editor";
+import { UserCompaniesDialog } from "@/components/pnl/user-companies-dialog";
+import { pnlCopy } from "@/lib/pnl/copy";
 import { AddUserDialog } from "@/components/add-user-dialog";
 import { he } from "@/lib/translations/he";
 
@@ -95,6 +97,8 @@ export default function AdminUsersPage() {
 
   const [roleChangeDialogOpen, setRoleChangeDialogOpen] = useState(false);
   const [userForRoleChange, setUserForRoleChange] = useState<UserWithExtras | null>(null);
+  // Choosing which restaurants a view-only user sees; "approve" also approves them once saved.
+  const [companiesFor, setCompaniesFor] = useState<{ user: UserWithExtras; approve: boolean } | null>(null);
   const [newRole, setNewRole] = useState<UserRole | "">("");
   const [isChangingRole, setIsChangingRole] = useState(false);
 
@@ -153,29 +157,38 @@ export default function AdminUsersPage() {
     }
   };
 
-  const handleApprove = async (userId: string) => {
+  const approveAs = async (userId: string, role: UserRole) => {
+    const response = await fetchWithTimeout(`/api/users/${userId}/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role }),
+    });
+
+    if (!response.ok) {
+      const data = await response.json();
+      throw new Error(data.error || "Failed to approve user");
+    }
+
+    // Refresh the list and sidebar badge
+    await fetchUsers();
+    queryClient.invalidateQueries({ queryKey: ["users", "pending", "count"] });
+  };
+
+  const handleApprove = async (user: UserWithExtras) => {
+    const userId = user.id;
     const role = selectedRole[userId];
     if (!role) {
       alert("יש לבחור תפקיד לפני האישור");
       return;
     }
+    if (role === "franchisee_owner") {
+      setCompaniesFor({ user, approve: true });
+      return;
+    }
 
     try {
       setApprovingUserId(userId);
-      const response = await fetchWithTimeout(`/api/users/${userId}/approve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role }),
-      });
-
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || "Failed to approve user");
-      }
-
-      // Refresh the list and sidebar badge
-      await fetchUsers();
-      queryClient.invalidateQueries({ queryKey: ["users", "pending", "count"] });
+      await approveAs(userId, role);
     } catch (error) {
       console.error("Error approving user:", error);
       alert(error instanceof Error ? error.message : "שגיאה באישור המשתמש");
@@ -318,6 +331,7 @@ export default function AdminUsersPage() {
       setRoleChangeDialogOpen(false);
       setUserForRoleChange(null);
       setNewRole("");
+      if (newRole === "franchisee_owner") setCompaniesFor({ user: userForRoleChange, approve: false });
       await fetchUsers();
     } catch (error) {
       console.error("Error changing role:", error);
@@ -577,7 +591,7 @@ export default function AdminUsersPage() {
                         </Select>
                         <Button
                           size="sm"
-                          onClick={() => handleApprove(user.id)}
+                          onClick={() => handleApprove(user)}
                           disabled={!selectedRole[user.id] || approvingUserId === user.id}
                         >
                           {approvingUserId === user.id ? (
@@ -621,10 +635,12 @@ export default function AdminUsersPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => handleOpenPermissions(user)}
+                          onClick={() =>
+                            user.role === "franchisee_owner" ? setCompaniesFor({ user, approve: false }) : handleOpenPermissions(user)
+                          }
                         >
                           <Settings className="me-1 h-4 w-4" />
-                          {he.admin.users.actions.permissions}
+                          {user.role === "franchisee_owner" ? pnlCopy.userCompanies : he.admin.users.actions.permissions}
                         </Button>
                         {session?.user?.id !== user.id && (
                           <>
@@ -843,6 +859,15 @@ export default function AdminUsersPage() {
           isOpen={permissionsEditorOpen}
           onClose={handleClosePermissions}
           onSave={fetchUsers}
+        />
+      )}
+
+      {companiesFor && (
+        <UserCompaniesDialog
+          user={companiesFor.user}
+          saveLabel={companiesFor.approve ? pnlCopy.approveUser : pnlCopy.save}
+          onSaved={companiesFor.approve ? () => approveAs(companiesFor.user.id, "franchisee_owner") : undefined}
+          onClose={() => setCompaniesFor(null)}
         />
       )}
     </div>

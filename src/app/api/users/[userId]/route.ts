@@ -11,6 +11,7 @@ import {
   suspendUser,
   reactivateUser,
 } from "@/data-access/users";
+import { saveUserCompanies } from "@/data-access/pnl-publication";
 import type { UserRole, UserStatus } from "@/db/schema";
 
 interface RouteContext {
@@ -113,6 +114,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const updatedUser = await updateUser(userId, updateData);
     if (!updatedUser) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    // Restaurants belong to the view-only role: whoever leaves it is given them again if they come back.
+    if (role !== undefined && role !== "franchisee_owner") {
+      await saveUserCompanies(userId, [], user.id);
     }
 
     return NextResponse.json({ user: updatedUser });

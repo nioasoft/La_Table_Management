@@ -2828,7 +2828,7 @@ export const he = {
   roles: {
     super_user: "משתמש על",
     admin: "מנהל",
-    franchisee_owner: "בעל זכיינות",
+    franchisee_owner: "צפייה ברווח והפסד",
     noRole: "ללא תפקיד",
   },
 

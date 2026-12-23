@@ -3,13 +3,11 @@
 import Link from "next/link";
 
 import { pnlCopy } from "@/lib/pnl/copy";
+import { formatMoment } from "@/lib/pnl/format";
 import type { PnlCompanyDto } from "@/queries/pnl";
 
 /** Names listed before "ועוד N". */
 const NAMES_SHOWN = 4;
-
-const formatRefreshedAt = (iso: string): string =>
-  new Date(iso).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", dateStyle: "short", timeStyle: "short" });
 
 function listNames(names: readonly string[]): string {
   const rest = names.length - NAMES_SHOWN;
@@ -37,7 +35,7 @@ export function RefreshStatus({ company, canEdit }: { company: PnlCompanyDto; ca
   return (
     <div className="space-y-2 text-sm">
       <p className="text-muted-foreground">
-        {company.refreshedAt ? `${pnlCopy.lastRefresh}: ${formatRefreshedAt(company.refreshedAt)}` : pnlCopy.neverRefreshed}
+        {company.refreshedAt ? `${pnlCopy.lastRefresh}: ${formatMoment(company.refreshedAt)}` : pnlCopy.neverRefreshed}
       </p>
       {company.refreshError && (
         <p role="alert" className="rounded-md bg-destructive/5 px-3 py-2 text-destructive">

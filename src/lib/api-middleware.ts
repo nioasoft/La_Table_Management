@@ -66,7 +66,10 @@ function forbiddenResponse(): NextResponse {
 
 /**
  * Get authenticated session from request
- * Returns NextResponse error if not authenticated
+ * Returns NextResponse error if not authenticated.
+ *
+ * Staff only: a view-only user (franchisee_owner) or a user with no role is refused
+ * here, so no route can open to them by accident. Their few routes use requirePnlViewer.
  */
 export async function requireAuth(
   request: NextRequest
@@ -85,6 +88,10 @@ export async function requireAuth(
 
     // Block non-active users (pending, suspended, etc.)
     if (user.status && user.status !== "active") {
+      return forbiddenResponse();
+    }
+
+    if (user.role !== "super_user" && user.role !== "admin") {
       return forbiddenResponse();
     }
 
@@ -143,12 +150,34 @@ export async function requireAdminOrSuperUser(
 }
 
 /**
- * Require any authenticated user (including franchisee_owner)
+ * Require any active staff user
  */
 export async function requireAnyAuthenticatedUser(
   request: NextRequest
 ): Promise<AuthenticatedSession | NextResponse> {
-  return requireRole(request, ["super_user", "admin", "franchisee_owner"]);
+  return requireAuth(request);
+}
+
+/**
+ * Require a view-only user of the P&L reports. The only gate that lets a franchisee_owner in.
+ * Role and status come from the user row: the session is cached for minutes, and a
+ * suspended viewer must be out at once.
+ */
+export async function requirePnlViewer(
+  request: NextRequest
+): Promise<AuthenticatedSession | NextResponse> {
+  try {
+    const session = await auth.api.getSession({ headers: request.headers });
+    if (!session) return unauthorizedResponse();
+    const row = await getUserById(session.user.id);
+    if (!row || row.status !== "active" || row.role !== "franchisee_owner") {
+      return forbiddenResponse();
+    }
+    return { session: session.session, user: session.user as AuthenticatedUser };
+  } catch (error) {
+    console.error("Auth error:", error);
+    return unauthorizedResponse();
+  }
 }
 
 /**
