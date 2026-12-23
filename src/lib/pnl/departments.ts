@@ -12,7 +12,7 @@ export interface Department {
 export const LABOR_SECTION = "labor";
 
 const DEPARTMENTS: ReadonlyArray<Department & { pattern: RegExp }> = [
-  { id: "owners", name: "בעלים", pattern: /בעלים/ },
+  { id: "owners", name: "בעלים", pattern: /בעלים|רכב/ },
   { id: "management", name: "הנהלה", pattern: /הנהל|מנהל/ },
   { id: "kitchen", name: "מטבח", pattern: /מטבח|הכנסות זקופות/ },
   { id: "bar", name: "ברמנים", pattern: /ברמנ|ברמן/ },
@@ -32,7 +32,7 @@ const DEPARTMENTS: ReadonlyArray<Department & { pattern: RegExp }> = [
   { id: "subcontractors", name: "שכ\"ע קבלני משנה", pattern: /קבלן|קבלני/ },
 ];
 
-/** null = belongs to no department (reserve duty, car expenses): a line of its own. */
+/** null = belongs to no department (reserve duty): a line of its own. */
 export function departmentOf(accountName: string): Department | null {
   const found = DEPARTMENTS.find((d) => d.pattern.test(accountName));
   return found ? { id: found.id, name: found.name } : null;
