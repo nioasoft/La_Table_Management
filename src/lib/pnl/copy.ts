@@ -92,7 +92,7 @@ export const pnlCopy = {
   movementsFailed: "לא הצלחנו לטעון את התנועות",
   movementsEmpty: "אין תנועות בתקופה הזו.",
   movementsTotal: 'סה"כ',
-  movementColumns: { valueDate: "תאריך ערך", docDate: "תאריך", reference: "אסמכתא", details: "פרטים", account: "חשבון", counterAccount: "חשבון נגדי", amount: "סכום" },
+  movementColumns: { valueDate: "תאריך ערך", docDate: "תאריך", account: "חשבון", counterAccount: "חשבון נגדי", details: "פרטים", amount: "סכום" },
   openMovements: (account: string, month: string) => `הצג את התנועות של ${account} ב${month}`,
   toggleSection: (name: string, open: boolean) => `${open ? "סגור" : "פתח"} את ${name}`,
   summary: {
