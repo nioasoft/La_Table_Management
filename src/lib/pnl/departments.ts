@@ -14,7 +14,7 @@ export const LABOR_SECTION = "labor";
 const DEPARTMENTS: ReadonlyArray<Department & { pattern: RegExp }> = [
   { id: "owners", name: "בעלים", pattern: /בעלים|רכב/ },
   { id: "management", name: "הנהלה", pattern: /הנהל|מנהל/ },
-  { id: "kitchen", name: "מטבח", pattern: /מטבח|הכנסות זקופות/ },
+  { id: "kitchen", name: "מטבח", pattern: /מטבח/ },
   { id: "bar", name: "ברמנים", pattern: /ברמנ|ברמן/ },
   { id: "hosts", name: "מארחות", pattern: /מארח/ },
   { id: "waiters", name: "מלצרים", pattern: /מלצר/ },
@@ -27,7 +27,7 @@ const DEPARTMENTS: ReadonlyArray<Department & { pattern: RegExp }> = [
   { id: "trainees", name: "מתלמדים", pattern: /מתלמד/ },
   { id: "natanzon", name: "נתנזון", pattern: /נתנזון/ },
   // Accounts of the whole staff. The full name only: "שכר עבודה" also opens the name of every department's account.
-  { id: "general", name: "שכ\"ע כללי", pattern: /^(שכר עבודה|הוצאות מס מעסיקים|דלק)$/ },
+  { id: "general", name: "שכ\"ע כללי", pattern: /^(שכר עבודה|הוצאות מס מעסיקים|דלק)$|זקופות/ },
   // Their cost and the income from lending them to a sister company, so the line is the net cost.
   { id: "subcontractors", name: "שכ\"ע קבלני משנה", pattern: /קבלן|קבלני/ },
 ];
