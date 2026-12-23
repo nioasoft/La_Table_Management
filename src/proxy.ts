@@ -10,6 +10,7 @@ import {
 // Define protected routes and their required roles
 const protectedRoutes = {
   "/dashboard": ["super_user", "admin", "franchisee_owner"],
+  "/pnl": ["franchisee_owner"],
   "/admin": ["super_user", "admin"],
   "/admin/users": ["super_user", "admin"],
 };

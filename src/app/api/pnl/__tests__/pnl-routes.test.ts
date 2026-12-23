@@ -35,6 +35,7 @@ vi.mock("@/lib/api-middleware", () => ({
 }));
 // No test may reach the DB or Hashavshevet.
 vi.mock("@/data-access/pnl", () => h.data);
+vi.mock("@/data-access/pnl-publication", () => ({ getPublication: async () => null }));
 vi.mock("@/data-access/pnl-revenue-check", () => h.revenue);
 vi.mock("@/lib/pnl/refresh", () => ({ refreshCompany: h.refreshCompany }));
 

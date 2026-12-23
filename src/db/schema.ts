@@ -18,6 +18,8 @@ import { relations, sql } from "drizzle-orm";
 import type { RoyaltyTier, RoyaltyTierBasis } from "@/lib/royalty";
 import { HASHAVSHEVET_SEND_STATUSES } from "@/lib/hashavshevet/types";
 import type { RefreshSummary } from "@/lib/pnl/refresh";
+import type { PnlMovementRow } from "@/data-access/pnl";
+import type { PnlReport } from "@/lib/pnl/build-report";
 
 // ============================================================================
 // ENUMS
@@ -4696,6 +4698,46 @@ export const pnlOutsideCheck = pgTable(
   (table) => [
     primaryKey({ name: "pnl_outside_check_pk", columns: [table.companyId, table.sectionId, table.month] }),
     check("pnl_outside_check_month_check", sql`${table.month} ~ '^\\d{4}-(0[1-9]|1[0-2])$'`),
+  ],
+);
+
+/** The restaurants a view-only user (role franchisee_owner) may see. No row = nothing. */
+export const userCompanyAccess = pgTable(
+  "user_company_access",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    grantedAt: timestamp("granted_at").defaultNow().notNull(),
+    grantedBy: text("granted_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [primaryKey({ name: "user_company_access_pk", columns: [table.userId, table.companyId] })],
+);
+
+/**
+ * A month Reut approved for viewing, frozen as it was: the viewers' report and its movements.
+ * The current one is the highest version that was not withdrawn.
+ */
+export const pnlPublication = pgTable(
+  "pnl_publication",
+  {
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    month: text("month").notNull(),
+    version: integer("version").notNull(),
+    report: jsonb("report").$type<PnlReport>().notNull(),
+    movements: jsonb("movements").$type<PnlMovementRow[]>().notNull(),
+    publishedAt: timestamp("published_at").defaultNow().notNull(),
+    publishedBy: text("published_by").references(() => user.id, { onDelete: "set null" }),
+    withdrawnAt: timestamp("withdrawn_at"),
+  },
+  (table) => [
+    primaryKey({ name: "pnl_publication_pk", columns: [table.companyId, table.month, table.version] }),
+    check("pnl_publication_month_check", sql`${table.month} ~ '^\\d{4}-(0[1-9]|1[0-2])$'`),
   ],
 );
 

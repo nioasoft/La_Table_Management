@@ -50,12 +50,14 @@ export default function PendingApprovalPage() {
     setIsRefreshing(true);
     try {
       // Refresh the session to check for status updates
-      const refreshedSession = await authClient.getSession();
+      // Past the session cookie's copy, which still says "pending" for minutes after the approval.
+      const refreshedSession = await authClient.getSession({ query: { disableCookieCache: true } });
 
       // Check if status has been updated
       const userStatus = refreshedSession?.data ? (refreshedSession.data.user as { status?: string })?.status : undefined;
       if (refreshedSession?.data?.user && userStatus === "active") {
-        router.push("/dashboard");
+        // A full load, so every screen reads the new session.
+        window.location.assign("/dashboard");
       }
     } finally {
       setIsRefreshing(false);

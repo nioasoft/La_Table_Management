@@ -11,8 +11,12 @@ import {
 } from "@/components/sidebar";
 import { QueryProvider } from "@/lib/query-client";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ViewerShell } from "@/components/pnl/viewer-shell";
 import type { UserRole, UserStatus } from "@/db/schema";
 import { cn } from "@/lib/utils";
+
+/** The only page of a view-only user. */
+const VIEWER_PATH = "/pnl";
 
 class ErrorBoundary extends Component<
   { children: React.ReactNode },
@@ -75,6 +79,11 @@ function ProtectedLayoutContent({ children }: { children: React.ReactNode }) {
   const userName = session?.user?.name;
   const userEmail = session?.user?.email;
 
+  // A view-only user has one page, and staff have their own P&L screen. The APIs refuse them on
+  // their own; this only keeps each one on the screen that works for them.
+  const isViewer = userRole === "franchisee_owner";
+  const isWrongScreen = session != null && isViewer !== (pathname === VIEWER_PATH);
+
   // Handle redirects for unauthenticated/invalid users
   useEffect(() => {
     if (isPending) return;
@@ -93,18 +102,28 @@ function ProtectedLayoutContent({ children }: { children: React.ReactNode }) {
       router.push("/pending-approval");
       return;
     }
-  }, [session, isPending, router, userStatus]);
+
+    if (isWrongScreen) router.replace(isViewer ? VIEWER_PATH : "/admin/pnl");
+  }, [session, isPending, router, userStatus, isViewer, isWrongScreen]);
 
   // Loading state - show while pending or if redirect conditions are met
   const shouldRedirect =
     !isPending &&
-    (!session || userStatus === "pending" || userStatus === "suspended");
+    (!session || userStatus === "pending" || userStatus === "suspended" || isWrongScreen);
 
   if (isPending || shouldRedirect) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
       </div>
+    );
+  }
+
+  if (isViewer) {
+    return (
+      <ViewerShell userName={userName} onSignOut={() => authClient.signOut().finally(() => router.push("/sign-in"))}>
+        <ErrorBoundary>{children}</ErrorBoundary>
+      </ViewerShell>
     );
   }
 

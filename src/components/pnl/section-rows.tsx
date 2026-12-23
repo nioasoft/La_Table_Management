@@ -3,6 +3,7 @@ import { Fragment } from "react";
 
 import type { PnlReport, ReportAccount, ReportGroup, ReportSection } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
+import { formatExact } from "@/lib/pnl/format";
 import { formatTarget } from "@/lib/pnl/format";
 import { cn } from "@/lib/utils";
 import { OUTSIDE_CHECK_SECTIONS } from "@/schemas/pnl";
@@ -19,6 +20,8 @@ interface SharedProps {
   companyId: string;
   canEdit: boolean;
   report: PnlReport;
+  /** Set for a view-only user: the approved month they are reading. */
+  approvedMonth?: string;
   open: OpenCell | null;
   onOpen: (cell: OpenCell | null) => void;
   /** An account was saved: what was opened for it closes. */
@@ -30,6 +33,7 @@ function MovementsRowOf({
   companyId,
   canEdit,
   report,
+  approvedMonth,
   open,
   onOpen,
   onDone,
@@ -40,11 +44,14 @@ function MovementsRowOf({
   const index = open?.rowId === rowId ? report.columns.findIndex((c) => c.key === open.columnKey) : -1;
   if (index === -1) return null;
   const column = report.columns[index];
+  const cell = account?.cells[index];
   return (
     <tr>
       <td colSpan={tableWidth(report.columns)} className={cn(LINE, "bg-muted/40 p-0")}>
         <div className="sticky start-0 flex w-fit max-w-[calc(100vw-4rem)] flex-wrap items-start gap-3 p-3 sm:ps-9">
-          <MovementsPanel companyId={companyId} row={row} column={column} onClose={() => onOpen(null)} />
+          {/* The movements do not add up to a manual amount: say so, and why. */}
+          {approvedMonth && cell?.mark === "manual" && <p className="basis-full text-sm">{pnlCopy.viewerManual(formatExact(cell.amount), cell.note)}</p>}
+          <MovementsPanel companyId={companyId} row={row} column={column} approvedMonth={approvedMonth} onClose={() => onOpen(null)} />
           {canEdit && account && column.kind === "month" && (
             <CellEditor
               // A save reloads the report: the form restarts from what was saved.
@@ -143,7 +150,7 @@ function SectionRow({ section, isCheckedOutside, expanded, onToggle, ...shared }
           <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.target(formatTarget(section.target))}</p>
         )}
         {checkedElsewhere && <OutsideCheck companyId={companyId} sectionId={checkedElsewhere} month={report.month} checked={isCheckedOutside} />}
-        {isUnassigned && <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.unassignedHint}</p>}
+        {isUnassigned && canEdit && <p className="px-3 pb-2 ps-9 text-xs font-normal text-muted-foreground">{pnlCopy.unassignedHint}</p>}
       </th>
       <AmountCells
         columns={report.columns}

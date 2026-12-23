@@ -5,12 +5,14 @@ import { Suspense } from "react";
 
 import { ErrorNotice } from "@/components/hashavshevet/preview-notices";
 import { EmptyBlock, LoadingBlock, QueryBoundary } from "@/components/hashavshevet/query-boundary";
+import { PublicationBar } from "@/components/pnl/publication-bar";
 import { CompanyChooser } from "@/components/pnl/company-chooser";
 import { RefreshStatus } from "@/components/pnl/refresh-status";
 import { ReportTable } from "@/components/pnl/report-table";
 import { ReportToolbar } from "@/components/pnl/report-toolbar";
 import { RevenueCheckCard } from "@/components/pnl/revenue-check-card";
 import { useRefreshCompanies } from "@/components/pnl/use-refresh-companies";
+import { shortCompanyName } from "@/lib/debt-aging/copy";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { DEFAULT_VIEW, monthLabel, type ReportView } from "@/lib/pnl/months";
 import { usePnlCompanies, usePnlReport, viewParams, type PnlCompaniesDto, type PnlCompanyDto } from "@/queries/pnl";
@@ -93,6 +95,7 @@ function ReportScreen({ data, company }: { data: PnlCompaniesDto; company: PnlCo
         {/* A new company, month or view starts folded as configured, with no movements open. */}
         {report.data && (
           <div key={`${company.id} ${month} ${JSON.stringify(view)}`} className="space-y-4">
+            {data.canEdit && <PublicationBar companyId={company.id} companyName={shortCompanyName(company.nameHe)} report={report.data} />}
             <RevenueCheckCard month={month} check={report.data.revenueCheck} />
             <ReportTable companyId={company.id} report={report.data} canEdit={data.canEdit} outsideChecks={report.data.outsideChecks} />
           </div>

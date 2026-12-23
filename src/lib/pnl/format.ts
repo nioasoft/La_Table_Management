@@ -18,3 +18,7 @@ export function formatChange(change: number | null): string {
 }
 /** A target is a round number almost always: 31%, not 31.0%. */
 export const formatTarget = (target: number): string => `${roundTo(target * 100, 1)}%`;
+
+/** A moment stored in UTC, as it was in Israel. */
+export const formatMoment = (iso: string): string =>
+  new Date(iso).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", dateStyle: "short", timeStyle: "short" });

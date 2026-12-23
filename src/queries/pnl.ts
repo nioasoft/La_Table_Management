@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { PnlCompanyStatus, PnlMovementRow, PnlSettings } from "@/data-access/pnl";
+import type { ViewerCompany } from "@/data-access/pnl-publication";
 import type { PnlReport } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
 import type { RevenueCheck } from "@/lib/pnl/revenue-check";
 import type { ReportView } from "@/lib/pnl/months";
-import type { PnlCellSetting, PnlOutsideCheck, PnlSettingsPatch } from "@/schemas/pnl";
+import type { PnlCellSetting, PnlOutsideCheck, PnlPublicationChange, PnlSettingsPatch } from "@/schemas/pnl";
 
 /** Dates arrive from JSON as ISO strings. */
 export type PnlCompanyDto = Omit<PnlCompanyStatus, "refreshedAt"> & { refreshedAt: string | null };
@@ -16,8 +17,24 @@ export interface PnlCompaniesDto {
   canEdit: boolean;
 }
 
-/** The report, the month's income against Tabit (null = no turnover to compare with), and the sections ticked as checked elsewhere. */
-export type PnlReportDto = PnlReport & { revenueCheck: RevenueCheck | null; outsideChecks: string[] };
+/** The report, with what only the office sees around it. */
+export type PnlReportDto = PnlReport & {
+  /** The month's income against Tabit. null = no turnover to compare with. */
+  revenueCheck: RevenueCheck | null;
+  /** The sections ticked as checked in outside software. */
+  outsideChecks: string[];
+  /** null = the month is not approved for its viewers. */
+  publication: { publishedAt: string; changed: boolean } | null;
+};
+
+export interface ViewerCompaniesDto {
+  companies: ViewerCompany[];
+}
+
+export interface UserCompaniesDto {
+  companies: Array<{ id: string; nameHe: string }>;
+  selected: string[];
+}
 
 export const pnlKeys = {
   all: ["pnl"] as const,
@@ -25,7 +42,11 @@ export const pnlKeys = {
   companies: () => [...pnlKeys.all, "companies"] as const,
   company: (companyId: string) => [...pnlKeys.all, "company", companyId] as const,
   report: (companyId: string, month: string, view: ReportView) => [...pnlKeys.company(companyId), "report", month, view] as const,
-  movements: (companyId: string, target: MovementsTarget) => [...pnlKeys.company(companyId), "movements", target] as const,
+  movements: (companyId: string, target: MovementsTarget, approvedMonth?: string) =>
+    [...pnlKeys.company(companyId), "movements", target, approvedMonth ?? null] as const,
+  viewer: () => [...pnlKeys.all, "viewer"] as const,
+  viewerReport: (companyId: string, month: string) => [...pnlKeys.viewer(), companyId, month] as const,
+  userCompanies: (userId: string) => [...pnlKeys.all, "user-companies", userId] as const,
   settings: (companyId: string) => [...pnlKeys.company(companyId), "settings"] as const,
 };
 
@@ -56,6 +77,8 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return body.data as T;
 }
 
+const viewerUrl = (companyId: string, path: string) => `/api/pnl/viewer/companies/${encodeURIComponent(companyId)}/${path}`;
+const userCompaniesUrl = (userId: string) => `/api/users/${encodeURIComponent(userId)}/pnl-companies`;
 const companyUrl = (companyId: string, path: string) => `/api/pnl/companies/${encodeURIComponent(companyId)}/${path}`;
 
 const sendJson = <T>(method: "POST" | "PATCH" | "PUT", url: string, payload: unknown) =>
@@ -85,10 +108,46 @@ export function usePnlReport(companyId: string | null, month: string | null, vie
   });
 }
 
-export function usePnlMovements(companyId: string, target: MovementsTarget) {
+/** `approvedMonth`: from that month's approved copy, for a view-only user. Without it, from the ledger. */
+export function usePnlMovements(companyId: string, target: MovementsTarget, approvedMonth?: string) {
+  const params = new URLSearchParams({ ...target, ...(approvedMonth && { month: approvedMonth }) }).toString();
   return useQuery({
-    queryKey: pnlKeys.movements(companyId, target),
-    queryFn: () => request<PnlMovementRow[]>(companyUrl(companyId, `movements?${new URLSearchParams(target).toString()}`)),
+    queryKey: pnlKeys.movements(companyId, target, approvedMonth),
+    queryFn: () => request<PnlMovementRow[]>((approvedMonth ? viewerUrl : companyUrl)(companyId, `movements?${params}`)),
+  });
+}
+
+/** For a view-only user: their restaurants, each with its approved months. */
+export function useViewerCompanies() {
+  return useQuery({ queryKey: pnlKeys.viewer(), queryFn: () => request<ViewerCompaniesDto>("/api/pnl/viewer") });
+}
+
+export function useViewerReport(companyId: string, month: string) {
+  return useQuery({
+    queryKey: pnlKeys.viewerReport(companyId, month),
+    queryFn: () => request<PnlReport>(viewerUrl(companyId, `report?month=${month}`)),
+  });
+}
+
+/** Approves a month for its viewers, or hides it from them again. */
+export function useSavePublication(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<unknown, Error, PnlPublicationChange>({
+    mutationFn: (change) => sendJson("PUT", companyUrl(companyId, "publication"), change),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: pnlKeys.company(companyId) }),
+  });
+}
+
+/** For the users screen: which restaurants a view-only user sees. */
+export function useUserCompanies(userId: string) {
+  return useQuery({ queryKey: pnlKeys.userCompanies(userId), queryFn: () => request<UserCompaniesDto>(userCompaniesUrl(userId)) });
+}
+
+export function useSaveUserCompanies(userId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<unknown, Error, string[]>({
+    mutationFn: (companyIds) => sendJson("PUT", userCompaniesUrl(userId), { companyIds }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: pnlKeys.userCompanies(userId) }),
   });
 }
 
