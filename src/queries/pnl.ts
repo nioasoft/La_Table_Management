@@ -5,7 +5,7 @@ import type { PnlReport } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
 import type { RevenueCheck } from "@/lib/pnl/revenue-check";
 import type { ReportView } from "@/lib/pnl/months";
-import type { PnlCellSetting, PnlSettingsPatch } from "@/schemas/pnl";
+import type { PnlCellSetting, PnlOutsideCheck, PnlSettingsPatch } from "@/schemas/pnl";
 
 /** Dates arrive from JSON as ISO strings. */
 export type PnlCompanyDto = Omit<PnlCompanyStatus, "refreshedAt"> & { refreshedAt: string | null };
@@ -16,8 +16,8 @@ export interface PnlCompaniesDto {
   canEdit: boolean;
 }
 
-/** The report, and the month's income against Tabit (null = no turnover to compare with). */
-export type PnlReportDto = PnlReport & { revenueCheck: RevenueCheck | null };
+/** The report, the month's income against Tabit (null = no turnover to compare with), and the sections ticked as checked elsewhere. */
+export type PnlReportDto = PnlReport & { revenueCheck: RevenueCheck | null; outsideChecks: string[] };
 
 export const pnlKeys = {
   all: ["pnl"] as const,
@@ -117,6 +117,14 @@ export function useSavePnlCell(companyId: string) {
   const queryClient = useQueryClient();
   return useMutation<unknown, Error, PnlCellSetting>({
     mutationFn: (cell) => sendJson("PUT", companyUrl(companyId, "cells"), cell),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: pnlKeys.company(companyId) }),
+  });
+}
+
+export function useSaveOutsideCheck(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<unknown, Error, PnlOutsideCheck>({
+    mutationFn: (check) => sendJson("PUT", companyUrl(companyId, "outside-check"), check),
     onSettled: () => queryClient.invalidateQueries({ queryKey: pnlKeys.company(companyId) }),
   });
 }

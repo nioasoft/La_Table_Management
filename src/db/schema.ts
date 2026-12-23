@@ -4676,6 +4676,26 @@ export const pnlAccountSetting = pgTable(
   (table) => [primaryKey({ name: "pnl_account_setting_pk", columns: [table.companyId, table.accountKey] })],
 );
 
+/** A row = Reut checked this section of the month in software the system is not connected to. */
+export const pnlOutsideCheck = pgTable(
+  "pnl_outside_check",
+  {
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    sectionId: text("section_id")
+      .notNull()
+      .references(() => pnlSection.id, { onDelete: "cascade" }),
+    month: text("month").notNull(),
+    checkedAt: timestamp("checked_at").defaultNow().notNull(),
+    checkedBy: text("checked_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    primaryKey({ name: "pnl_outside_check_pk", columns: [table.companyId, table.sectionId, table.month] }),
+    check("pnl_outside_check_month_check", sql`${table.month} ~ '^\\d{4}-(0[1-9]|1[0-2])$'`),
+  ],
+);
+
 /**
  * Reut's: her layer on one amount (account x month). It holds while the ledger
  * amount is still the one she saw; once Hashavshevet's changes, the ledger wins

@@ -81,10 +81,19 @@ export const pnlCellSchema = z
   .strict()
   .refine((c) => !(c.checked && c.problem), pnlCopy.badSettings);
 
+/** The sections Reut also checks in software the system is not connected to. */
+export const OUTSIDE_CHECK_SECTIONS = ["food", "labor"] as const;
+export type OutsideCheckSection = (typeof OUTSIDE_CHECK_SECTIONS)[number];
+
+export const pnlOutsideCheckSchema = z
+  .object({ sectionId: z.enum(OUTSIDE_CHECK_SECTIONS, pnlCopy.badSettings), month: pnlMonthSchema, checked: z.boolean() })
+  .strict();
+
 export const pnlSettingsPatchSchema = z.union([pnlSortCodeSectionSchema, pnlSectionTargetSchema, pnlAccountSettingSchema]);
 
 export type PnlSortCodeSection = z.infer<typeof pnlSortCodeSectionSchema>;
 export type PnlSectionTarget = z.infer<typeof pnlSectionTargetSchema>;
 export type PnlAccountSetting = z.infer<typeof pnlAccountSettingSchema>;
 export type PnlCellSetting = z.infer<typeof pnlCellSchema>;
+export type PnlOutsideCheck = z.infer<typeof pnlOutsideCheckSchema>;
 export type PnlSettingsPatch = z.input<typeof pnlSettingsPatchSchema>;
