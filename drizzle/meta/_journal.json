@@ -330,6 +330,13 @@
       "when": 1798010000000,
       "tag": "0083_pnl_outside_check",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798022600000,
+      "tag": "0085_pnl_counter_account",
+      "breakpoints": true
     }
   ]
 }

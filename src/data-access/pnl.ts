@@ -111,6 +111,8 @@ export const pnlRefreshStore: PnlRefreshStore = {
             reference1: m.reference1,
             reference2: m.reference2,
             details: m.details,
+            counterKey: m.counterKey,
+            counterName: m.counterName,
             amount: m.amount.toFixed(2),
           }))
         );
@@ -256,6 +258,8 @@ export interface PnlMovementRow {
   reference1: string | null;
   reference2: string | null;
   details: string | null;
+  /** The other side of the entry: its name, or its key when it has none. */
+  counterAccount: string | null;
   amount: number;
 }
 
@@ -281,6 +285,8 @@ export async function loadMovements(
       reference1: pnlMovement.reference1,
       reference2: pnlMovement.reference2,
       details: pnlMovement.details,
+      counterKey: pnlMovement.counterKey,
+      counterName: pnlMovement.counterName,
       amount: pnlMovement.amount,
     })
     .from(pnlMovement)
@@ -293,7 +299,7 @@ export async function loadMovements(
       )
     )
     .orderBy(asc(pnlMovement.valueDate), asc(pnlMovement.id));
-  return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
+  return rows.map(({ counterKey, counterName, ...r }) => ({ ...r, counterAccount: counterName ?? counterKey, amount: Number(r.amount) }));
 }
 
 export interface PnlSettings {
