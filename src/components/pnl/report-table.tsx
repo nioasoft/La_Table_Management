@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronsDownUp } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { Cell, PnlReport, ReportSection } from "@/lib/pnl/build-report";
@@ -38,20 +38,26 @@ function HeaderRow({ report }: { report: PnlReport }) {
         {pnlCopy.lineColumn}
       </th>
       {report.columns.map((column) => (
-        <th
-          key={column.key}
-          data-month={column.key}
-          scope="col"
-          colSpan={2}
-          className={cn(
-            LINE,
-            "whitespace-nowrap border-s px-3 py-2 text-start font-medium",
-            column.key === report.month && "bg-primary/5 text-foreground"
+        <Fragment key={column.key}>
+          <th
+            data-month={column.key}
+            scope="col"
+            colSpan={2}
+            className={cn(
+              LINE,
+              "whitespace-nowrap border-s px-3 py-2 text-start font-medium",
+              column.key === report.month && "bg-primary/5 text-foreground"
+            )}
+          >
+            {columnLabel(column)}
+            {column.kind === "prevYear" && <span className="ms-1">({pnlCopy.lastYearTag})</span>}
+          </th>
+          {column.kind === "prevYear" && (
+            <th scope="col" className={cn(LINE, "whitespace-nowrap border-s px-3 py-2 text-start font-medium")}>
+              {pnlCopy.yearChange}
+            </th>
           )}
-        >
-          {columnLabel(column)}
-          {column.kind === "prevYear" && <span className="ms-1">({pnlCopy.lastYearTag})</span>}
-        </th>
+        </Fragment>
       ))}
     </tr>
   );
@@ -179,7 +185,6 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
             />
           ))}
           <tbody>
-            <TotalRow report={report} label={pnlCopy.totalRevenue} cells={report.totals.revenue} />
             <TotalRow report={report} label={pnlCopy.totalExpenses} cells={report.totals.expenses} />
             <TotalRow report={report} label={pnlCopy.profit} cells={report.totals.profit} strong />
           </tbody>
