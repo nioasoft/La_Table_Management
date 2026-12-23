@@ -33,6 +33,7 @@ export const pnlCopy = {
   approveUser: "אשר משתמש",
   pageSubtitle: "הדוח החודשי של כל סניף, ישר מהכרטסת בחשבשבת. החודש נקבע לפי תאריך הערך.",
   company: "חברה",
+  chooseCompany: "באיזה סניף לפתוח את הדוח?",
   month: "חודש הדוח",
   columns: "עמודות",
   spanLabel: "חודשים בדוח",
