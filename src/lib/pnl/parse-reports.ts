@@ -43,6 +43,9 @@ export interface LedgerMovement {
   reference1: string | null;
   reference2: string | null;
   details: string | null;
+  /** The other side of the entry; blank on compound entries. */
+  counterKey: string | null;
+  counterName: string | null;
   /** As in Hashavshevet: income positive, expense negative. */
   amount: number;
   isYearClosing: boolean;
@@ -65,6 +68,19 @@ function parseRow<T>(schema: z.ZodType<T>, raw: unknown, index: number, reportNa
   if (parsed.success) return parsed.data;
   const field = parsed.error.issues[0]?.path.join(".") ?? "";
   throw new Error(`דוח ${reportName} מחשבשבת חזר במבנה לא מוכר (שורה ${index + 1}, שדה ${field})`);
+}
+
+/**
+ * The counter account's two columns. The report's author names them, so they
+ * are found by "נגדי": the one that also says "שם" is the name, the other the key.
+ */
+function counterAccount(raw: unknown): Pick<LedgerMovement, "counterKey" | "counterName"> {
+  const columns = Object.entries(trimKeys(raw) as Record<string, unknown>).filter(([column]) => column.includes("נגדי"));
+  const valueOf = (isName: boolean) => {
+    const value = columns.find(([column]) => column.includes("שם") === isName)?.[1];
+    return typeof value === "string" || typeof value === "number" ? String(value).trim() || null : null;
+  };
+  return { counterKey: valueOf(false), counterName: valueOf(true) };
 }
 
 const textOrNull = (v: string | null | undefined): string | null => v?.trim() || null;
@@ -90,6 +106,7 @@ export function parseLedgerRows(rows: readonly unknown[]): LedgerMovement[] {
       reference1: referenceOrNull(row["אסמכתא 1"]),
       reference2: referenceOrNull(row["אסמכתא 2"]),
       details,
+      ...counterAccount(raw),
       amount: row["סכום שקל"],
       isYearClosing: details === YEAR_CLOSING_DETAILS && valueDate.endsWith("-12-31"),
     };
