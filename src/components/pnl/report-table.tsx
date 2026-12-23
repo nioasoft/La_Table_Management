@@ -121,7 +121,10 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // On a phone the table opens on its oldest month; a viewer came for the approved one.
-    if (approvedMonth) scroller.current?.querySelector(`[data-month="${approvedMonth}"]`)?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    if (!approvedMonth) return;
+    // A phone on its side is so low that the table would start under the screen.
+    const block = window.matchMedia("(max-height: 500px)").matches ? "start" : "nearest";
+    scroller.current?.querySelector(`[data-month="${approvedMonth}"]`)?.scrollIntoView({ inline: "nearest", block });
   }, [approvedMonth]);
   /** The account a search just opened. A new object each time, so finding the same one again scrolls again. */
   const [found, setFound] = useState<{ accountKey: string } | null>(null);

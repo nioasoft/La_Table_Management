@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { EmptyBlock, QueryBoundary } from "@/components/hashavshevet/query-boundary";
 import { ReportTable } from "@/components/pnl/report-table";
+import { RotateGate } from "@/components/pnl/rotate-gate";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { shortCompanyName } from "@/lib/debt-aging/copy";
@@ -87,7 +88,9 @@ function ViewerScreen({ companies }: ViewerCompaniesDto) {
       </div>
       {companies.length === 1 && <h2 className="text-lg font-medium">{shortCompanyName(company.nameHe)}</h2>}
       {month ? (
-        <ViewerReport key={`${company.id} ${month}`} companyId={company.id} month={month} />
+        <RotateGate>
+          <ViewerReport key={`${company.id} ${month}`} companyId={company.id} month={month} />
+        </RotateGate>
       ) : (
         <EmptyBlock title={pnlCopy.viewerNoMonths} hint={pnlCopy.viewerNoMonthsHint} />
       )}
