@@ -7,7 +7,7 @@ import { formatTarget } from "@/lib/pnl/format";
 import { cn } from "@/lib/utils";
 import { OUTSIDE_CHECK_SECTIONS } from "@/schemas/pnl";
 
-import { AmountCells, LINE, STICKY, type OpenCell } from "./amount-cells";
+import { AmountCells, LINE, STICKY, tableWidth, type OpenCell } from "./amount-cells";
 import { CellEditor } from "./cell-editor";
 import { MovementsPanel, type MovementsRow } from "./movements-panel";
 import { OutsideCheck } from "./outside-check";
@@ -42,7 +42,7 @@ function MovementsRowOf({
   const column = report.columns[index];
   return (
     <tr>
-      <td colSpan={1 + report.columns.length * 2} className={cn(LINE, "bg-muted/40 p-0")}>
+      <td colSpan={tableWidth(report.columns)} className={cn(LINE, "bg-muted/40 p-0")}>
         <div className="sticky start-0 flex w-fit max-w-[calc(100vw-4rem)] flex-wrap items-start gap-3 p-3 sm:ps-9">
           <MovementsPanel companyId={companyId} row={row} column={column} onClose={() => onOpen(null)} />
           {canEdit && account && column.kind === "month" && (
