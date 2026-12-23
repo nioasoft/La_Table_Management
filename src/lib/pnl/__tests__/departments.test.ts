@@ -24,12 +24,13 @@ describe("departmentOf", () => {
     ["השכרת רכב", "בעלים"],
     ["עובדי קבלן", "שכ\"ע קבלני משנה"],
     ['הכנסות ב"ח קבלני משנה', "שכ\"ע קבלני משנה"],
-    ["שווי הכנסות זקופות בחובה", "מטבח"],
+    ["שווי הכנסות זקופות בחובה", "שכ\"ע כללי"],
+    ["שווי זקופות זכות", "שכ\"ע כללי"],
   ])("%s belongs to %s", (name, department) => {
     expect(departmentOf(name)?.name).toBe(department);
   });
 
-  it.each(["שווי זקופות זכות", 'שכ"ע מילואים'])(
+  it.each(['שכ"ע מילואים'])(
     "%s belongs to none",
     (name) => {
       expect(departmentOf(name)).toBeNull();
