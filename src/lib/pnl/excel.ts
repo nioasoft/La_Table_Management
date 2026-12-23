@@ -41,7 +41,6 @@ function sectionRows(report: PnlReport, section: ReportSection): SheetRow[] {
 
 const bodyRows = (report: PnlReport): SheetRow[] => [
   ...report.sections.flatMap((s) => sectionRows(report, s)),
-  { label: pnlCopy.totalRevenue, cells: report.totals.revenue },
   { label: pnlCopy.totalExpenses, cells: report.totals.expenses },
   { label: pnlCopy.profit, cells: report.totals.profit },
 ];

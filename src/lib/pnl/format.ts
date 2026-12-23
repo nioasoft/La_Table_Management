@@ -10,6 +10,12 @@ const fixed = (value: number, digits: number): string =>
 export const formatAmount = (amount: number): string => (amount === 0 ? EMPTY : fixed(amount, 0));
 export const formatExact = (amount: number): string => fixed(amount, 2);
 export const formatShare = (share: number | null): string => (share === null ? "" : `${fixed(share * 100, 1)}%`);
+/** Up or down against last year. The arrow is there because a share stands right beside it. */
+export function formatChange(change: number | null): string {
+  if (change === null) return "";
+  const percent = roundTo(change * 100, 1);
+  return percent === 0 ? formatShare(0) : `${percent > 0 ? "↑" : "↓"} ${formatShare(Math.abs(change))}`;
+}
 /** A target is a round number almost always: 31%, not 31.0%. */
 export const formatTarget = (target: number): string => `${roundTo(target * 100, 1)}%`;
 
