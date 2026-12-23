@@ -17,11 +17,17 @@ describe("departmentOf", () => {
     ["שכע מנהל משמרת", "הנהלה"],
     ["הוצ שכע הנהלה", "הנהלה"],
     ["שכע ברמנים", "ברמנים"],
+    ["שכר עבודה", "שכ\"ע כללי"],
+    ["הוצאות מס מעסיקים", "שכ\"ע כללי"],
+    ["דלק", "שכ\"ע כללי"],
+    ["עובדי קבלן", "שכ\"ע קבלני משנה"],
+    ['הכנסות ב"ח קבלני משנה', "שכ\"ע קבלני משנה"],
+    ["שווי הכנסות זקופות בחובה", "מטבח"],
   ])("%s belongs to %s", (name, department) => {
     expect(departmentOf(name)?.name).toBe(department);
   });
 
-  it.each(["דלק", "קבלני משנה", "עובדי קבלן", "שווי זקופות זכות", "הוצאות מס מעסיקים", 'שכ"ע מילואים', "שכר עבודה", "אחזקת רכב"])(
+  it.each(["שווי זקופות זכות", 'שכ"ע מילואים', "אחזקת רכב"])(
     "%s belongs to none",
     (name) => {
       expect(departmentOf(name)).toBeNull();
@@ -45,7 +51,7 @@ const input: ReportInput = {
   sortCodeSections: new Map([[700, "revenue"], [720, "labor"], [721, "labor"], [722, "labor"], [724, "labor"], [730, "rent"]]),
   accounts: [
     account("ה", "הכנסות", 700),
-    account("דלק", "דלק", 720),
+    account("דלק", "אחזקת רכב", 720),
     account("שכע מטבח", "שכר עבודה מטבח", 721),
     account("שכע ברמן", "שכע ברמנים", 722),
     account("הבל מטבח", "ב\"ל מטבח", 724),
@@ -101,7 +107,7 @@ describe("the Excel file", () => {
     const sheet = book.Sheets[book.SheetNames[0]];
     const labels = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: null }).map((r) => r[0]);
     const levelOf = (label: string) => sheet["!rows"]?.[labels.indexOf(label)]?.level ?? 0;
-    expect(labels.slice(5, 12)).toEqual(["עלות מעביד", "דלק", "מטבח", "שכר עבודה מטבח", 'ב"ל מטבח', "ברמנים", "שכע ברמנים"]);
-    expect(["עלות מעביד", "דלק", "מטבח", "שכר עבודה מטבח"].map(levelOf)).toEqual([0, 1, 1, 2]);
+    expect(labels.slice(5, 12)).toEqual(["עלות מעביד", "אחזקת רכב", "מטבח", "שכר עבודה מטבח", 'ב"ל מטבח', "ברמנים", "שכע ברמנים"]);
+    expect(["עלות מעביד", "אחזקת רכב", "מטבח", "שכר עבודה מטבח"].map(levelOf)).toEqual([0, 1, 1, 2]);
   });
 });
