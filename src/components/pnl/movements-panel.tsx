@@ -84,9 +84,8 @@ export function MovementsPanel({ companyId, row, column, onClose }: MovementsPan
             <tr className="text-xs text-muted-foreground">
               <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.valueDate}</th>
               {accountNames && <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.account}</th>}
-              <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.reference}</th>
-              <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.details}</th>
               {hasCounter && <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.counterAccount}</th>}
+              <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.details}</th>
               <th scope="col" className="px-3 py-1.5 text-start font-medium">{columns.amount}</th>
             </tr>
           </thead>
@@ -102,18 +101,15 @@ export function MovementsPanel({ companyId, row, column, onClose }: MovementsPan
                   )}
                 </td>
                 {accountNames && <td className="px-3 py-1.5"><bdi>{accountNames.get(m.accountKey) ?? m.accountKey}</bdi></td>}
-                <td className="px-3 py-1.5 tabular-nums">
-                  <bdi>{[m.reference1, m.reference2].filter(Boolean).join(" / ")}</bdi>
-                </td>
-                <td className="px-3 py-1.5"><bdi>{m.details}</bdi></td>
                 {hasCounter && <td className="px-3 py-1.5"><bdi>{m.counterAccount}</bdi></td>}
+                <td className="px-3 py-1.5"><bdi>{m.details}</bdi></td>
                 <td className="px-3 py-1.5 text-start tabular-nums"><span dir="ltr">{formatExact(sign * m.amount)}</span></td>
               </tr>
             ))}
           </tbody>
           <tfoot className="sticky bottom-0 bg-background [&_td]:shadow-[inset_0_1px_0_var(--color-border)]">
             <tr className="font-medium">
-              <td colSpan={3 + (accountNames ? 1 : 0) + (hasCounter ? 1 : 0)} className="px-3 py-1.5">
+              <td colSpan={2 + (accountNames ? 1 : 0) + (hasCounter ? 1 : 0)} className="px-3 py-1.5">
                 <span className="flex items-center justify-between gap-4">
                   {pnlCopy.movementsTotal}
                   {/* The one at the top leaves the screen when the page itself is scrolled down. */}
