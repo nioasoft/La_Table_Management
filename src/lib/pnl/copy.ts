@@ -13,7 +13,7 @@ export const pnlCopy = {
   changedSinceApproval: "השתנה מאז האישור",
   approveTitle: (company: string, month: string) => `לאשר את ${month} של ${company}?`,
   approveHint:
-    "משתמשי הצפייה של הסניף יראו את הדוח כמו שהוא עכשיו, עם העמודות של החודשים הקודמים, אשתקד והמצטבר. שינויים אחרי האישור לא יופיעו אצלם עד אישור חוזר.",
+    "משתמשי הצפייה של הסניף יראו את הדוח כמו שהוא עכשיו, עם העמודות של החודשים הקודמים, אשתקד והמצטבר. הם יראו גם את ההערות של סכומים ידניים. שינויים אחרי האישור לא יופיעו אצלם עד אישור חוזר.",
   openFlags: (n: number) => `נשארו סימונים לבדיקה: ${n}`,
   openUnassigned: "יש חשבונות בלי סעיף",
   openRevenue: "ההכנסות לא תואמות לטאביט",
@@ -169,6 +169,7 @@ export const pnlCopy = {
   cellUncheck: "החזר לבדיקה",
   cellClear: "חזור לחשבשבת",
   notesColumn: "הערות",
+  viewerManual: (amount: string, note: string | null) => `הסכום ${amount} הוזן ידנית${note ? `: ${note}` : ""}. התנועות הן מה שרשום בחשבשבת.`,
   manualIn: (month: string) => `${month}: סכום ידני`,
   badAmount: "הסכום אינו תקין",
   badMonth: "חודש הדוח אינו תקין",

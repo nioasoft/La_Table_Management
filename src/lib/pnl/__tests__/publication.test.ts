@@ -26,17 +26,18 @@ const input = (settings: CellSetting[]): ReportInput => ({
 const settings = [
   cell("א", { checked: true, note: "סוד" }),
   cell("ב", { problem: true, note: "סוד" }),
-  cell("ג", { manualAmount: -4000, note: "סוד" }),
+  cell("ג", { manualAmount: -4000, note: "חסרה חשבונית" }),
 ];
 const live = buildReport(input(settings));
 const seen = viewerReport(live);
 const at = seen.columns.findIndex((c) => c.key === month);
 
 describe("what a viewer gets", () => {
-  it("carries no note, no check, no target and no original name anywhere", () => {
+  it("carries no note but a manual amount's, no check, no target and no original name anywhere", () => {
     const text = JSON.stringify(seen);
     for (const hidden of ["סוד", "checked", "0.01", "חשבון א"]) expect(text).not.toContain(hidden);
     expect(JSON.stringify(live)).toContain("סוד");
+    expect(seen.sections[1].accounts.find((a) => a.accountKey === "ג")?.cells[at].note).toBe("חסרה חשבונית");
   });
 
   it("keeps the marks missing, not OK and manual, and every amount", () => {
@@ -61,10 +62,11 @@ describe("changed since the approval", () => {
 
   it("is false for the same report, and for what the viewer does not see", () => {
     expect(changedSince(reordered, live)).toBe(false);
-    expect(changedSince(reordered, buildReport(input(settings.map((s) => ({ ...s, note: "אחר" })))))).toBe(false);
+    expect(changedSince(reordered, buildReport(input(settings.map((s) => (s.manualAmount === null ? { ...s, note: "אחר" } : s)))))).toBe(false);
   });
 
-  it("is true when an amount or a mark changed", () => {
+  it("is true when an amount, its note or a mark changed", () => {
+    expect(changedSince(reordered, buildReport(input([...settings.slice(0, 2), cell("ג", { manualAmount: -4000, note: "אחר" })])))).toBe(true);
     expect(changedSince(reordered, buildReport(input([...settings.slice(0, 2), cell("ג", { manualAmount: -4100 })])))).toBe(true);
     expect(changedSince(reordered, buildReport(input([settings[0], settings[2]])))).toBe(true);
   });

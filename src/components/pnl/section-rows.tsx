@@ -3,6 +3,7 @@ import { Fragment } from "react";
 
 import type { PnlReport, ReportAccount, ReportGroup, ReportSection } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
+import { formatExact } from "@/lib/pnl/format";
 import { formatTarget } from "@/lib/pnl/format";
 import { cn } from "@/lib/utils";
 import { OUTSIDE_CHECK_SECTIONS } from "@/schemas/pnl";
@@ -43,10 +44,13 @@ function MovementsRowOf({
   const index = open?.rowId === rowId ? report.columns.findIndex((c) => c.key === open.columnKey) : -1;
   if (index === -1) return null;
   const column = report.columns[index];
+  const cell = account?.cells[index];
   return (
     <tr>
       <td colSpan={1 + report.columns.length * 2} className={cn(LINE, "bg-muted/40 p-0")}>
         <div className="sticky start-0 flex w-fit max-w-[calc(100vw-4rem)] flex-wrap items-start gap-3 p-3 sm:ps-9">
+          {/* The movements do not add up to a manual amount: say so, and why. */}
+          {approvedMonth && cell?.mark === "manual" && <p className="basis-full text-sm">{pnlCopy.viewerManual(formatExact(cell.amount), cell.note)}</p>}
           <MovementsPanel companyId={companyId} row={row} column={column} approvedMonth={approvedMonth} onClose={() => onOpen(null)} />
           {canEdit && account && column.kind === "month" && (
             <CellEditor

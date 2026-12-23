@@ -9,13 +9,13 @@ import { DEFAULT_VIEW, type ReportView } from "./months";
 /** The columns of an approved report: the months before it, last year and the year so far. */
 export const PUBLISHED_VIEW: ReportView = DEFAULT_VIEW;
 
-/** Never leave the office: her notes, that she checked something, what a manual amount replaced, her names' originals, her targets. */
-const viewerCell = ({ amount, share, mark }: AccountCell): AccountCell => ({
+/** Never leave the office: her notes (but why an amount is manual, she wants read), that she checked something, what a manual amount replaced, her names' originals, her targets. */
+const viewerCell = ({ amount, share, mark, note }: AccountCell): AccountCell => ({
   amount,
   share,
   mark: mark === "checked" ? null : mark,
   ledger: amount,
-  note: null,
+  note: mark === "manual" ? note : null,
   replaced: null,
 });
 
@@ -51,7 +51,7 @@ export function viewerReport(report: PnlReport): PnlReport {
 const visible = (report: PnlReport): string =>
   JSON.stringify([
     report.columns.map((c) => [c.key, c.hasData]),
-    report.sections.map((s) => [s.id, s.name, s.accounts.map((a) => [a.accountKey, a.name, a.cells.map((c) => [c.amount, c.mark])])]),
+    report.sections.map((s) => [s.id, s.name, s.accounts.map((a) => [a.accountKey, a.name, a.cells.map((c) => [c.amount, c.mark, c.note])])]),
   ]);
 
 /** True when approving again would show something else. `approved` is a stored viewer copy, `live` any report of the same view. */
