@@ -3,7 +3,8 @@ import { Fragment } from "react";
 import type { AccountCell, Cell, OpenFlag, PnlReport } from "@/lib/pnl/build-report";
 import { columnLabel } from "@/lib/pnl/columns";
 import { pnlCopy } from "@/lib/pnl/copy";
-import { formatAmount, formatShare } from "@/lib/pnl/format";
+import { formatAmount, formatChange, formatShare } from "@/lib/pnl/format";
+import { yearChange } from "@/lib/pnl/year-change";
 import { cn } from "@/lib/utils";
 
 import { ABOVE_TARGET_STYLE, MARK_STYLE } from "./cell-mark";
@@ -29,6 +30,9 @@ interface AmountCellsProps {
   /** Makes every amount a button that opens its movements. */
   drill?: { rowId: string; name: string; open: OpenCell | null; onOpen: (cell: OpenCell | null) => void };
 }
+
+/** The line's name, two cells for every column, and last year's change. */
+export const tableWidth = (columns: PnlReport["columns"]): number => 1 + columns.length * 2 + columns.filter((c) => c.kind === "prevYear").length;
 
 /** Numbers align to the start, which in RTL is the right: that is what puts units under units. */
 export function AmountCells({ columns, cells, reportMonth, className, amountClassName, overTarget, drill }: AmountCellsProps) {
@@ -73,6 +77,11 @@ export function AmountCells({ columns, cells, reportMonth, className, amountClas
             {column.hasData ? formatShare(cells[i].share) : ""}
           </span>
         </td>
+        {column.kind === "prevYear" && (
+          <td className={cn(LINE, "whitespace-nowrap border-s px-3 py-1.5 text-start text-xs tabular-nums", className)}>
+            <span dir="ltr">{formatChange(yearChange({ columns, month: reportMonth }, cells))}</span>
+          </td>
+        )}
       </Fragment>
     );
   });

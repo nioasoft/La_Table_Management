@@ -47,7 +47,7 @@ describe("reportWorkbook", () => {
 
   it("lists sections, their accounts under them, and the totals", () => {
     expect(rows.slice(3).map((r) => r[0])).toEqual([
-      "הכנסות", "הכנסות מסעדה", "עלות מזון", "בשר", "סה\"כ הכנסות", "סה\"כ הוצאות", "רווח",
+      "הכנסות", "הכנסות מסעדה", "עלות מזון", "בשר", "סה\"כ הוצאות", "רווח",
     ]);
     expect(rows[5]).toEqual(["עלות מזון", 0, null, 500.55, 500.55 / 2000, 500.55, 500.55 / 3000]);
     expect(rows.at(-1)?.slice(3, 5)).toEqual([1499.45, 1499.45 / 2000]);
