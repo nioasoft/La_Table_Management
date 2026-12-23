@@ -134,7 +134,8 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
         </Button>
         <p className="text-sm text-muted-foreground">{approvedMonth ? pnlCopy.viewerHint : pnlCopy.movementsHint}</p>
       </div>
-      <div ref={scroller} className="w-fit max-w-full overflow-x-auto rounded-lg border" tabIndex={0} role="region" aria-label={pnlCopy.pageTitle}>
+      {/* relative: keeps the screen-reader texts inside, or they widen the whole page on a phone. */}
+      <div ref={scroller} className="relative w-fit max-w-full overflow-x-auto rounded-lg border" tabIndex={0} role="region" aria-label={pnlCopy.pageTitle}>
         <table className="border-separate border-spacing-0 text-sm">
           <thead>
             <HeaderRow report={report} />
