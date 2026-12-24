@@ -9,6 +9,7 @@ import { columnLabel } from "@/lib/pnl/columns";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { cn } from "@/lib/utils";
 
+import { AccountSearch } from "./account-search";
 import { AmountCells, LINE, STICKY, type OpenCell } from "./amount-cells";
 import { MarkLegend, VIEWER_MARKS } from "./cell-mark";
 import { ReviewBar } from "./review-bar";
@@ -131,8 +132,24 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
     const block = window.matchMedia("(max-height: 500px)").matches ? "start" : "nearest";
     scroller.current?.querySelector(`[data-month="${approvedMonth}"]`)?.scrollIntoView({ inline: "nearest", block });
   }, [approvedMonth]);
+  /** The account a search just opened. A new object each time, so finding the same one again scrolls again. */
+  const [found, setFound] = useState<{ accountKey: string } | null>(null);
+  useEffect(() => {
+    if (!found) return;
+    const rows = scroller.current?.querySelectorAll<HTMLElement>("[data-account]") ?? [];
+    [...rows].find((row) => row.dataset.account === found.accountKey)?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [found]);
   return (
     <div className="space-y-3">
+      {!approvedMonth && (
+        <AccountSearch
+          report={report}
+          onPick={({ sectionId, accountKey }) => {
+            pick(sectionId, accountKey);
+            setFound({ accountKey });
+          }}
+        />
+      )}
       {/* The to-do list is the office's. A viewer sees the marks in the table. */}
       {!approvedMonth && <ReviewBar companyId={companyId} canEdit={canEdit} report={report} onPick={pick} onDone={done} />}
       <MarkLegend marks={approvedMonth ? VIEWER_MARKS : undefined} />

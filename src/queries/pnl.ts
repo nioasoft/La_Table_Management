@@ -4,6 +4,7 @@ import type { PnlCompanyStatus, PnlMovementRow, PnlSettings } from "@/data-acces
 import type { ViewerCompany } from "@/data-access/pnl-publication";
 import type { PnlReport } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
+import type { PnlOverview } from "@/lib/pnl/overview";
 import type { RevenueCheck } from "@/lib/pnl/revenue-check";
 import type { ReportView } from "@/lib/pnl/months";
 import type { PnlCellSetting, PnlOutsideCheck, PnlPublicationChange, PnlSettingsPatch } from "@/schemas/pnl";
@@ -40,6 +41,7 @@ export const pnlKeys = {
   all: ["pnl"] as const,
   access: () => [...pnlKeys.all, "access"] as const,
   companies: () => [...pnlKeys.all, "companies"] as const,
+  overview: (month: string) => [...pnlKeys.all, "overview", month] as const,
   company: (companyId: string) => [...pnlKeys.all, "company", companyId] as const,
   report: (companyId: string, month: string, view: ReportView) => [...pnlKeys.company(companyId), "report", month, view] as const,
   movements: (companyId: string, target: MovementsTarget, approvedMonth?: string) =>
@@ -105,6 +107,16 @@ export function usePnlReport(companyId: string | null, month: string | null, vie
     queryKey: pnlKeys.report(companyId ?? "", month ?? "", view),
     queryFn: () => request<PnlReportDto>(companyUrl(companyId ?? "", `report?${new URLSearchParams({ month: month ?? "", ...viewParams(view) }).toString()}`)),
     enabled: companyId !== null && month !== null,
+  });
+}
+
+/** Always read again on opening: refreshes and corrections happen on the report screen. */
+export function usePnlOverview(month: string) {
+  return useQuery({
+    queryKey: pnlKeys.overview(month),
+    queryFn: () => request<PnlOverview>(`/api/pnl/overview?month=${month}`),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 }
 

@@ -21,6 +21,9 @@ export const pnlViewSchema = z.object({
 
 export const pnlReportQuerySchema = pnlViewSchema.extend({ month: pnlMonthSchema });
 
+/** The month all the restaurants are compared in. */
+export const pnlOverviewQuerySchema = z.object({ month: pnlMonthSchema });
+
 /** An approved month, for its viewers. */
 export const pnlViewerReportQuerySchema = z.object({ month: pnlMonthSchema });
 
