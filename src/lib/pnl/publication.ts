@@ -1,15 +1,15 @@
-import type { AccountCell, PnlReport } from "./build-report";
-import { DEFAULT_VIEW, type ReportView } from "./months";
+import type { AccountCell, PnlReport, ReportSection } from "./build-report";
+import { reportColumns, type ReportView } from "./months";
 
 /**
  * What a view-only user gets of an approved month: the report as it was when Reut approved it,
  * without what she keeps to herself. Pure functions; the frozen copy is stored by data-access/pnl-publication.
  */
 
-/** The columns of an approved report: the months before it, last year and the year so far. */
-export const PUBLISHED_VIEW: ReportView = DEFAULT_VIEW;
+/** The columns an approved report is stored with: every one a viewer can choose to see. */
+export const PUBLISHED_VIEW: ReportView = { span: "12", lastYear: true, ytd: true };
 
-/** Never leave the office: her notes (but why an amount is manual, she wants read), that she checked something, what a manual amount replaced, her names' originals, her targets. */
+/** Never leave the office: her notes (but why an amount is manual, she wants read), that she checked something, what a manual amount replaced, her names' originals. */
 const viewerCell = ({ amount, share, mark, note }: AccountCell): AccountCell => ({
   amount,
   share,
@@ -29,9 +29,9 @@ export function viewerReport(report: PnlReport): PnlReport {
       name: section.name,
       kind: section.kind,
       defaultOpen: section.defaultOpen,
-      target: null,
+      target: section.target ?? null,
       cells: section.cells,
-      overTarget: section.cells.map(() => false),
+      overTarget: section.overTarget,
       subtotal: section.subtotal,
       groups: section.groups,
       accounts: section.accounts.map((account) => ({
@@ -47,11 +47,39 @@ export function viewerReport(report: PnlReport): PnlReport {
   };
 }
 
+/** The approved report with only the columns of `view`, and only the rows that have something in them. */
+export function narrowReport(report: PnlReport, view: ReportView): PnlReport {
+  const wanted = new Set(reportColumns(report.month, view).map((c) => c.key));
+  const kept = report.columns.flatMap((c, i) => (wanted.has(c.key) ? [i] : []));
+  const pick = <T,>(cells: readonly T[]): T[] => kept.map((i) => cells[i]);
+  const narrow = (section: ReportSection): ReportSection => {
+    const rows = section.accounts.map((account) => ({ ...account, cells: pick(account.cells) }));
+    const isShown = rows.map((row) => row.cells.some((c) => c.amount !== 0 || c.mark !== null || c.note !== null));
+    const accounts = rows.filter((_, i) => isShown[i]);
+    const count = isShown.slice(0, section.subtotal?.count ?? 0).filter(Boolean).length;
+    return {
+      ...section,
+      accounts,
+      cells: pick(section.cells),
+      overTarget: pick(section.overTarget),
+      groups: section.groups.filter((g) => accounts.some((a) => a.groupId === g.id)).map((g) => ({ ...g, cells: pick(g.cells) })),
+      subtotal: section.subtotal && count > 0 && count < accounts.length ? { count, cells: pick(section.subtotal.cells) } : null,
+    };
+  };
+  return {
+    ...report,
+    view,
+    columns: pick(report.columns),
+    sections: report.sections.map(narrow).filter((s) => s.accounts.length > 0),
+    totals: { revenue: pick(report.totals.revenue), expenses: pick(report.totals.expenses), profit: pick(report.totals.profit) },
+  };
+}
+
 /** What a reader would notice. An array, because the database does not keep the order of an object's keys. */
 const visible = (report: PnlReport): string =>
   JSON.stringify([
     report.columns.map((c) => [c.key, c.hasData]),
-    report.sections.map((s) => [s.id, s.name, s.accounts.map((a) => [a.accountKey, a.name, a.cells.map((c) => [c.amount, c.mark, c.note])])]),
+    report.sections.map((s) => [s.id, s.name, s.target ?? null, s.overTarget, s.accounts.map((a) => [a.accountKey, a.name, a.cells.map((c) => [c.amount, c.mark, c.note])])]),
   ]);
 
 /** True when approving again would show something else. `approved` is a stored viewer copy, `live` any report of the same view. */

@@ -190,12 +190,12 @@ describe("approving a month", () => {
   beforeEach(() => signIn("super_user"));
 
   it("freezes the report and only the movements of the months it shows", async () => {
-    h.pnl.loadMovements.mockResolvedValue([movement(1, "ש", "2026-11-05"), movement(2, "ש", "2025-11-05"), movement(3, "ש", "2025-12-05")]);
+    h.pnl.loadMovements.mockResolvedValue([movement(1, "ש", "2026-11-05"), movement(2, "ש", "2025-11-05"), movement(3, "ש", "2025-10-05")]);
     expect((await approve()).status).toBe(200);
     expect(h.pnl.loadMovements).toHaveBeenCalledWith("c-1", ["ה", "ש"], { from: "2025-11", to: "2026-11" });
     const saved = h.publication.savePublication.mock.calls[0][0];
     expect(saved).toMatchObject({ companyId: "c-1", month: "2026-11", userId: "u-1", report });
-    // December 2025 is in none of the columns.
+    // October 2025 is in none of the columns.
     expect(saved.movements.map((m: { id: number }) => m.id)).toEqual([1, 2]);
   });
 

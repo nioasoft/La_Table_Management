@@ -17,7 +17,10 @@ export interface OpenCell {
 
 /** The table's borders are not collapsed (the first column is sticky), so every line is drawn by its cells. */
 export const LINE = "border-b border-border";
-export const STICKY = "sticky start-0 z-10 w-44 min-w-44 border-e sm:w-60 sm:min-w-60";
+/** Narrow on a phone, also on its side: there every bit goes to the months. */
+export const STICKY = "sticky start-0 z-10 w-40 min-w-40 border-e sm:pointer-fine:w-60 sm:pointer-fine:min-w-60";
+/** The report month, set apart from the grey of the section rows. */
+const MONTH_TINT = "bg-indigo-50 dark:bg-indigo-950/50";
 
 interface AmountCellsProps {
   columns: PnlReport["columns"];
@@ -25,6 +28,8 @@ interface AmountCellsProps {
   reportMonth: string;
   className?: string;
   amountClassName?: (cell: Cell) => string | false;
+  /** Colors for the report month's two cells, in place of its usual tint. */
+  monthClassName?: (cell: Cell) => string;
   /** Per column: the share is above the target. */
   overTarget?: readonly boolean[];
   /** Makes every amount a button that opens its movements. */
@@ -35,18 +40,18 @@ interface AmountCellsProps {
 export const tableWidth = (columns: PnlReport["columns"]): number => 1 + columns.length * 2 + columns.filter((c) => c.kind === "prevYear").length;
 
 /** Numbers align to the start, which in RTL is the right: that is what puts units under units. */
-export function AmountCells({ columns, cells, reportMonth, className, amountClassName, overTarget, drill }: AmountCellsProps) {
+export function AmountCells({ columns, cells, reportMonth, className, amountClassName, monthClassName, overTarget, drill }: AmountCellsProps) {
   return columns.map((column, i) => {
     const mark = cells[i].mark ?? null;
     const flag = cells[i].flag ?? null;
     const amount = column.hasData ? formatAmount(cells[i].amount) : "";
     const text = mark === "missing" ? pnlCopy.marks.missing : amount;
-    const tint = column.key === reportMonth && "bg-primary/5";
+    const tint = column.key === reportMonth && (monthClassName?.(cells[i]) ?? MONTH_TINT);
     const isOpen = drill?.open?.rowId === drill?.rowId && drill?.open?.columnKey === column.key;
     return (
       <Fragment key={column.key}>
         <td
-          className={cn(LINE, "whitespace-nowrap border-s ps-3 py-1.5 text-start tabular-nums", tint, className, amountClassName?.(cells[i]))}
+          className={cn(LINE, "whitespace-nowrap border-s ps-3 py-1.5 text-start tabular-nums", className, amountClassName?.(cells[i]), tint)}
         >
           {drill && text ? (
             <button
@@ -72,7 +77,7 @@ export function AmountCells({ columns, cells, reportMonth, className, amountClas
             </span>
           )}
         </td>
-        <td className={cn(LINE, "whitespace-nowrap pe-3 ps-2 py-1.5 text-start text-xs tabular-nums text-muted-foreground", tint, className)}>
+        <td className={cn(LINE, "whitespace-nowrap pe-3 ps-2 py-1.5 text-start text-xs tabular-nums text-muted-foreground", className, tint)}>
           <span dir="ltr" className={cn(overTarget?.[i] && cn("rounded px-1 py-0.5 font-semibold", ABOVE_TARGET_STYLE))}>
             {column.hasData ? formatShare(cells[i].share) : ""}
           </span>

@@ -15,6 +15,10 @@ import { MarkLegend, VIEWER_MARKS } from "./cell-mark";
 import { ReviewBar } from "./review-bar";
 import { accountRowId, groupRowId, SectionRows } from "./section-rows";
 
+/** The bottom line of the report month: the number everyone opens the report for. */
+const MONTH_PROFIT = "bg-emerald-600 text-white dark:bg-emerald-700";
+const MONTH_LOSS = "bg-red-600 text-white dark:bg-red-700";
+
 function TotalRow({ report, label, cells, strong }: { report: PnlReport; label: string; cells: readonly Cell[]; strong?: boolean }) {
   return (
     <tr className={strong ? "text-base font-bold" : "font-medium"}>
@@ -26,6 +30,7 @@ function TotalRow({ report, label, cells, strong }: { report: PnlReport; label: 
         cells={cells}
         reportMonth={report.month}
         amountClassName={(cell) => strong === true && cell.amount < 0 && "text-destructive"}
+        monthClassName={strong ? (cell) => (cell.amount < 0 ? MONTH_LOSS : MONTH_PROFIT) : undefined}
       />
     </tr>
   );
@@ -46,7 +51,7 @@ function HeaderRow({ report }: { report: PnlReport }) {
             className={cn(
               LINE,
               "whitespace-nowrap border-s px-3 py-2 text-start font-medium",
-              column.key === report.month && "bg-primary/5 text-foreground"
+              column.key === report.month && "bg-indigo-600 text-sm font-semibold text-white dark:bg-indigo-700"
             )}
           >
             {columnLabel(column)}
@@ -126,12 +131,12 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
   const { open, setOpen, isExpanded, isGroupExpanded, toggle, isAllClosed, closeAll, pick, done } = useFolding(report);
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // On a phone the table opens on its oldest month; a viewer came for the approved one.
+    // On a phone the table opens on its oldest month; a viewer came for the approved one. Again when they choose other columns.
     if (!approvedMonth) return;
     // A phone on its side is so low that the table would start under the screen.
     const block = window.matchMedia("(max-height: 500px)").matches ? "start" : "nearest";
     scroller.current?.querySelector(`[data-month="${approvedMonth}"]`)?.scrollIntoView({ inline: "nearest", block });
-  }, [approvedMonth]);
+  }, [approvedMonth, report.columns.length]);
   /** The account a search just opened. A new object each time, so finding the same one again scrolls again. */
   const [found, setFound] = useState<{ accountKey: string } | null>(null);
   useEffect(() => {
@@ -150,8 +155,7 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
           }}
         />
       )}
-      {/* The to-do list is the office's. A viewer sees the marks in the table. */}
-      {!approvedMonth && <ReviewBar companyId={companyId} canEdit={canEdit} report={report} onPick={pick} onDone={done} />}
+      <ReviewBar companyId={companyId} canEdit={canEdit} isViewer={approvedMonth !== undefined} report={report} onPick={pick} onDone={done} />
       <MarkLegend marks={approvedMonth ? VIEWER_MARKS : undefined} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button type="button" size="sm" variant="outline" disabled={isAllClosed} onClick={closeAll}>
