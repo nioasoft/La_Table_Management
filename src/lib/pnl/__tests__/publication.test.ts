@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { buildReport, type CellSetting, type ReportInput } from "@/lib/pnl/build-report";
-import { addMonths } from "@/lib/pnl/months";
-import { changedSince, PUBLISHED_VIEW, rowAccounts, viewerReport } from "@/lib/pnl/publication";
+import { addMonths, DEFAULT_VIEW, MONTH_SPANS } from "@/lib/pnl/months";
+import { changedSince, narrowReport, PUBLISHED_VIEW, rowAccounts, viewerReport } from "@/lib/pnl/publication";
 
 const month = "2026-11";
 const cell = (accountKey: string, over: Partial<CellSetting>): CellSetting => ({
@@ -33,9 +33,9 @@ const seen = viewerReport(live);
 const at = seen.columns.findIndex((c) => c.key === month);
 
 describe("what a viewer gets", () => {
-  it("carries no note but a manual amount's, no check, no target and no original name anywhere", () => {
+  it("carries no note but a manual amount's, no check and no original name anywhere", () => {
     const text = JSON.stringify(seen);
-    for (const hidden of ["סוד", "checked", "0.01", "חשבון א"]) expect(text).not.toContain(hidden);
+    for (const hidden of ["סוד", "checked", "חשבון א"]) expect(text).not.toContain(hidden);
     expect(JSON.stringify(live)).toContain("סוד");
     expect(seen.sections[1].accounts.find((a) => a.accountKey === "ג")?.cells[at].note).toBe("חסרה חשבונית");
   });
@@ -46,11 +46,49 @@ describe("what a viewer gets", () => {
     expect(seen.totals).toEqual(live.totals);
   });
 
+  it("shows the targets, and which section is above its own", () => {
+    expect(seen.sections[1].target).toBe(0.01);
+    expect(seen.sections[1].overTarget[at]).toBe(true);
+  });
+
   it("opens only rows the report has", () => {
     expect(rowAccounts(seen, { accountKey: "ב" })).toEqual(["ב"]);
     expect(rowAccounts(seen, { sectionId: "revenue" })).toEqual(["ה"]);
     expect(rowAccounts(seen, { accountKey: "אחר" })).toBeNull();
     expect(rowAccounts(seen, { sectionId: "food" })).toBeNull();
+  });
+});
+
+describe("the columns a viewer chooses", () => {
+  /** A purchase nobody made for half a year, so a short view has no row for it. */
+  const old = { accountKey: "ו", name: "ספק ישן", displayName: null, sortCode: 710, sectionId: null };
+  const base = input(settings);
+  const wide: ReportInput = {
+    ...base,
+    sections: [...base.sections, { id: "food", name: "מזון", kind: "cost", position: 3, defaultOpen: false }],
+    sortCodeSections: new Map([...base.sortCodeSections, [710, "food"], [711, "food"]]),
+    accounts: [...base.accounts, old, { ...old, accountKey: "ז", name: "ספק" }, { ...old, accountKey: "ח", name: "מלאי", sortCode: 711 }],
+    amounts: [
+      ...base.amounts,
+      { accountKey: "ו", month: addMonths(month, -8), amount: -700 },
+      { accountKey: "ז", month, amount: -300 },
+      { accountKey: "ח", month, amount: -50 },
+    ],
+  };
+  const stored = viewerReport(buildReport(wide));
+
+  it("are the report built for just those columns", () => {
+    for (const span of MONTH_SPANS) {
+      for (const view of [{ span, lastYear: true, ytd: true }, { span, lastYear: false, ytd: false }]) {
+        // Narrowed too: a row that is there only for Reut's "checked" has nothing to show a viewer.
+        expect(narrowReport(stored, view)).toEqual(narrowReport(viewerReport(buildReport({ ...wide, view })), view));
+      }
+    }
+  });
+
+  it("are the ones there are, in a month approved with fewer", () => {
+    const before = viewerReport(buildReport({ ...wide, view: DEFAULT_VIEW }));
+    expect(narrowReport(before, PUBLISHED_VIEW).columns).toEqual(before.columns);
   });
 });
 

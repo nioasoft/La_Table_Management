@@ -1,15 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { EmptyBlock, QueryBoundary } from "@/components/hashavshevet/query-boundary";
+import { ColumnPicker } from "@/components/pnl/column-picker";
 import { ReportTable } from "@/components/pnl/report-table";
-import { RotateGate } from "@/components/pnl/rotate-gate";
+import { useUprightPhone } from "@/components/pnl/use-upright-phone";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { shortCompanyName } from "@/lib/debt-aging/copy";
 import { pnlCopy } from "@/lib/pnl/copy";
-import { monthLabel } from "@/lib/pnl/months";
+import { DEFAULT_VIEW, monthLabel, type ReportView } from "@/lib/pnl/months";
+import { narrowReport } from "@/lib/pnl/publication";
 import { useViewerCompanies, useViewerReport, type ViewerCompaniesDto } from "@/queries/pnl";
 
 interface PickerProps {
@@ -40,8 +42,12 @@ function Picker({ id, label, value, options, onChange }: PickerProps) {
   );
 }
 
-function ViewerReport({ companyId, month }: { companyId: string; month: string }) {
+/** All an upright phone has room for. */
+const ONE_MONTH: ReportView = { span: "1", lastYear: false, ytd: false };
+
+function ViewerReport({ companyId, month, view }: { companyId: string; month: string; view: ReportView }) {
   const report = useViewerReport(companyId, month);
+  const shown = useMemo(() => report.data && narrowReport(report.data, view), [report.data, view]);
   return (
     <QueryBoundary
       isPending={report.isPending}
@@ -53,7 +59,7 @@ function ViewerReport({ companyId, month }: { companyId: string; month: string }
       retryLabel={pnlCopy.retry}
       empty={null}
     >
-      {report.data && <ReportTable companyId={companyId} report={report.data} canEdit={false} outsideChecks={[]} approvedMonth={month} />}
+      {shown && <ReportTable companyId={companyId} report={shown} canEdit={false} outsideChecks={[]} approvedMonth={month} />}
     </QueryBoundary>
   );
 }
@@ -61,6 +67,8 @@ function ViewerReport({ companyId, month }: { companyId: string; month: string }
 function ViewerScreen({ companies }: ViewerCompaniesDto) {
   const [companyId, setCompanyId] = useState(companies[0].id);
   const [chosenMonth, setChosenMonth] = useState<string | null>(null);
+  const [view, setView] = useState<ReportView>(DEFAULT_VIEW);
+  const isUpright = useUprightPhone();
   const company = companies.find((c) => c.id === companyId) ?? companies[0];
   // A month the other restaurant has no approval for falls back to its newest.
   const month = company.months.find((m) => m === chosenMonth) ?? company.months[0];
@@ -85,12 +93,14 @@ function ViewerScreen({ companies }: ViewerCompaniesDto) {
             onChange={setChosenMonth}
           />
         )}
+        {month && !isUpright && <ColumnPicker view={view} onView={setView} />}
       </div>
       {companies.length === 1 && <h2 className="text-lg font-medium">{shortCompanyName(company.nameHe)}</h2>}
       {month ? (
-        <RotateGate>
-          <ViewerReport key={`${company.id} ${month}`} companyId={company.id} month={month} />
-        </RotateGate>
+        <>
+          {isUpright && <p className="text-sm text-muted-foreground">{pnlCopy.rotateHint}</p>}
+          <ViewerReport key={`${company.id} ${month}`} companyId={company.id} month={month} view={isUpright ? ONE_MONTH : view} />
+        </>
       ) : (
         <EmptyBlock title={pnlCopy.viewerNoMonths} hint={pnlCopy.viewerNoMonthsHint} />
       )}

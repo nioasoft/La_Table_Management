@@ -17,6 +17,8 @@ const CHIP = "cursor-pointer px-2 py-1 text-sm hover:opacity-80 focus-visible:ou
 interface ReviewBarProps {
   companyId: string;
   canEdit: boolean;
+  /** A view-only user reads the same list, in words that ask nothing of them. */
+  isViewer: boolean;
   report: PnlReport;
   /** null = the section itself, not one of its accounts. */
   onPick: (sectionId: string, accountKey: string | null) => void;
@@ -79,7 +81,7 @@ function ItemChip({ item, canEdit, saving, onPick, onVerdict }: ItemChipProps) {
 }
 
 /** The report month's open flags in one place, also those inside folded sections. */
-export function ReviewBar({ companyId, canEdit, report, onPick, onDone }: ReviewBarProps) {
+export function ReviewBar({ companyId, canEdit, isViewer, report, onPick, onDone }: ReviewBarProps) {
   const save = useSavePnlCell(companyId);
   const column = report.columns.findIndex((c) => c.key === report.month);
   const items = report.sections.flatMap((section) =>
@@ -126,10 +128,10 @@ export function ReviewBar({ companyId, canEdit, report, onPick, onDone }: Review
   return (
     <div className="space-y-3">
       {above.length + open.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{pnlCopy.nothingToReview(month)}</p>
+        <p className="text-sm text-muted-foreground">{(isViewer ? pnlCopy.viewerNothingToReview : pnlCopy.nothingToReview)(month)}</p>
       ) : (
         <div className="space-y-2">
-          <h2 className="text-sm font-medium">{pnlCopy.review(month, above.length + open.length)}</h2>
+          <h2 className="text-sm font-medium">{(isViewer ? pnlCopy.viewerReview : pnlCopy.review)(month, above.length + open.length)}</h2>
           <ul className="flex flex-wrap gap-2">
             {above.map((section) => (
               <li key={section.id}>
