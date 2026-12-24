@@ -18,14 +18,20 @@ const REGULAR_MONTHS = 8;
 const RECENT_MONTHS = 3;
 /** Less than this is a rounding or a correction, not a month's invoice. */
 const TRACE_AGOROT = 5_000;
-/** Water comes every second month: this many bills show a rhythm, if most of the gaps between them are the same. */
+/** Some bills come every second month: this many of them show a rhythm, if most of the gaps between them are the same. */
 const PERIODIC_BILLS = 4;
 const PERIODIC_SHARE = 0.6;
+/** Water is billed every second month. */
+const WATER_BILL_MONTHS = 2;
+const WATER = /(^|\s)מים(\s|$)/;
 const JUMP_SHARE = 0.5;
 const JUMP_AGOROT = 200_000;
 
 /** The months before `month`, newest first. */
 export const historyOf = (month: string): string[] => Array.from({ length: HISTORY_MONTHS }, (_, i) => addMonths(month, -1 - i));
+
+/** By the account's name in Hashavshevet. The whole word: "תשלומים" is not water. */
+export const isWaterAccount = (accountName: string): boolean => WATER.test(accountName);
 
 const isFilled = (agorot: number): boolean => Math.abs(agorot) >= TRACE_AGOROT;
 
@@ -39,11 +45,17 @@ function isPeriodicDue(history: readonly number[]): boolean {
   return usual > 1 && sameShare >= PERIODIC_SHARE && bills[0] >= usual && bills[0] < usual * 2;
 }
 
+/** Reut fills in an estimate for the month between two bills, so every empty month is marked. Two full rounds without a bill means it stopped. */
+function isWaterMissing(history: readonly number[]): boolean {
+  return history.slice(0, WATER_BILL_MONTHS * 2 - 1).some(isFilled);
+}
+
 /**
  * `history` holds agorot per month, newest first, in the same sign as `amount`.
  * Purchases follow no rhythm and move with sales, so only an `expense` gets the periodic and the jump rule.
  */
-export function flagOf(amount: number, history: readonly number[], rules: { expense: boolean }): CellFlag | null {
+export function flagOf(amount: number, history: readonly number[], rules: { expense: boolean; water: boolean }): CellFlag | null {
+  if (rules.water && amount === 0) return isWaterMissing(history) ? "missing" : null;
   const recent = history.slice(0, RECENT_MONTHS);
   const steady = recent.length === RECENT_MONTHS && recent.every(isFilled);
   const regular = history.filter(isFilled).length >= REGULAR_MONTHS && recent.some(isFilled);
