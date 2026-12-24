@@ -10,14 +10,15 @@ import { pnlCopy } from "@/lib/pnl/copy";
 import { cn } from "@/lib/utils";
 
 import { AccountSearch } from "./account-search";
-import { AmountCells, LINE, STICKY, type OpenCell } from "./amount-cells";
+import { AmountCells, LINE, MONTH_END, MONTH_START, STICKY, type OpenCell } from "./amount-cells";
 import { MarkLegend, VIEWER_MARKS } from "./cell-mark";
 import { ReviewBar } from "./review-bar";
 import { accountRowId, groupRowId, SectionRows } from "./section-rows";
 
 /** The bottom line of the report month: the number everyone opens the report for. */
-const MONTH_PROFIT = "bg-emerald-600 text-white dark:bg-emerald-700";
-const MONTH_LOSS = "bg-red-600 text-white dark:bg-red-700";
+const MONTH_RESULT = "border-b-2 border-b-foreground/70 text-lg";
+const MONTH_PROFIT = cn(MONTH_RESULT, "text-emerald-700 dark:text-emerald-400");
+const MONTH_LOSS = cn(MONTH_RESULT, "text-destructive");
 
 function TotalRow({ report, label, cells, strong }: { report: PnlReport; label: string; cells: readonly Cell[]; strong?: boolean }) {
   return (
@@ -51,7 +52,7 @@ function HeaderRow({ report }: { report: PnlReport }) {
             className={cn(
               LINE,
               "whitespace-nowrap border-s px-3 py-2 text-start font-medium",
-              column.key === report.month && "bg-indigo-600 text-sm font-semibold text-white dark:bg-indigo-700"
+              column.key === report.month && cn(MONTH_START, MONTH_END, "border-t-2 border-t-foreground/70 text-sm font-bold text-foreground")
             )}
           >
             {columnLabel(column)}
