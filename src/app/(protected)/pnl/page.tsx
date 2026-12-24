@@ -1,18 +1,20 @@
 "use client";
 
+import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { EmptyBlock, QueryBoundary } from "@/components/hashavshevet/query-boundary";
 import { ColumnPicker } from "@/components/pnl/column-picker";
 import { ReportTable } from "@/components/pnl/report-table";
 import { useUprightPhone } from "@/components/pnl/use-upright-phone";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { shortCompanyName } from "@/lib/debt-aging/copy";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { DEFAULT_VIEW, monthLabel, type ReportView } from "@/lib/pnl/months";
 import { narrowReport } from "@/lib/pnl/publication";
-import { useViewerCompanies, useViewerReport, type ViewerCompaniesDto } from "@/queries/pnl";
+import { useViewerCompanies, useViewerReport, viewerExportUrl, type ViewerCompaniesDto } from "@/queries/pnl";
 
 interface PickerProps {
   id: string;
@@ -94,6 +96,15 @@ function ViewerScreen({ companies }: ViewerCompaniesDto) {
           />
         )}
         {month && !isUpright && <ColumnPicker view={view} onView={setView} />}
+        {month && (
+          // Reut wants it on a computer; on a phone the room goes to the numbers.
+          <Button variant="outline" asChild className="pointer-coarse:hidden">
+            <a href={viewerExportUrl(company.id, month)} download>
+              <Download aria-hidden="true" />
+              {pnlCopy.export}
+            </a>
+          </Button>
+        )}
       </div>
       {companies.length === 1 && <h2 className="text-lg font-medium">{shortCompanyName(company.nameHe)}</h2>}
       {month ? (

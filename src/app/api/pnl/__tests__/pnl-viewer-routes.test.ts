@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as XLSX from "xlsx";
 
 /** View-only users: what they reach, what they get, and that nothing else opens to them. The gates are the real ones. */
 const h = vi.hoisted(() => ({
@@ -40,6 +41,7 @@ import { GET as adminMovements } from "@/app/api/pnl/companies/[id]/movements/ro
 import { GET as adminReport } from "@/app/api/pnl/companies/[id]/report/route";
 import { GET as adminCompanies } from "@/app/api/pnl/companies/route";
 import { GET as viewerMovements } from "@/app/api/pnl/viewer/companies/[id]/movements/route";
+import { GET as viewerExport } from "@/app/api/pnl/viewer/companies/[id]/export/route";
 import { GET as viewerReportRoute } from "@/app/api/pnl/viewer/companies/[id]/report/route";
 import { GET as viewerCompanies } from "@/app/api/pnl/viewer/route";
 import { GET as getUserCompanies, PUT as putUserCompanies } from "@/app/api/users/[userId]/pnl-companies/route";
@@ -88,7 +90,7 @@ beforeEach(() => {
   h.publication.savePublication.mockResolvedValue(1);
   h.publication.viewerCompanies.mockResolvedValue([{ id: "c-1", nameHe: "מסעדה", months: ["2026-11"] }]);
   h.publication.viewerReportOf.mockImplementation(async (user: string, company: string, month: string) =>
-    user === "u-1" && company === "c-1" && month === "2026-11" ? report : null
+    user === "u-1" && company === "c-1" && month === "2026-11" ? { report, nameHe: "מסעדה" } : null
   );
   h.publication.viewerMovementsOf.mockImplementation(async (user: string, company: string, month: string) =>
     user === "u-1" && company === "c-1" && month === "2026-11"
@@ -100,6 +102,7 @@ beforeEach(() => {
 const viewerCalls: Array<[string, (id?: string, month?: string) => Promise<Response>]> = [
   ["report", (id, month = "2026-11") => viewerReportRoute(get(`/pnl/viewer/companies/x/report?month=${month}`), ctx(id))],
   ["movements", (id, month = "2026-11") => viewerMovements(get(`/pnl/viewer/companies/x/movements?month=${month}&accountKey=ש&from=2026-11&to=2026-11`), ctx(id))],
+  ["export", (id, month = "2026-11") => viewerExport(get(`/pnl/viewer/companies/x/export?month=${month}`), ctx(id))],
 ];
 
 describe("what a view-only user reaches", () => {
@@ -123,6 +126,17 @@ describe("what a view-only user reaches", () => {
     const other = await viewerMovements(get("/pnl/viewer/companies/x/movements?month=2026-11&accountKey=מוסתר&from=2026-11&to=2026-11"), ctx());
     expect(other.status).toBe(404);
     expect(h.pnl.loadMovements).not.toHaveBeenCalled();
+  });
+
+  it("downloads the approved copy, named after the restaurant, and never the live ledger", async () => {
+    const res = await viewerExport(get("/pnl/viewer/companies/x/export?month=2026-11"), ctx());
+    expect(decodeURIComponent(res.headers.get("Content-Disposition") ?? "")).toContain("רווח והפסד מסעדה 2026-11.xlsx");
+    const [sheet] = Object.values(XLSX.read(await res.arrayBuffer()).Sheets);
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 });
+    // January to November and the year so far, an amount and a percent each.
+    expect(rows[2]).toHaveLength(1 + 12 * 2);
+    expect(rows.find((r) => r[0] === "שכירות")?.[21]).toBe(100);
+    expect(h.pnl.loadReportSource).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -176,6 +190,7 @@ describe("everything else is closed to a view-only user", () => {
       "auth/[...all]/route.ts",
       "clients/email-inbound/route.ts", // its own secret
       "commissions/report/export-pdf/route.tsx", // checks the role itself
+      "pnl/viewer/companies/[id]/export/route.ts",
       "pnl/viewer/companies/[id]/movements/route.ts",
       "pnl/viewer/companies/[id]/report/route.ts",
       "pnl/viewer/route.ts",

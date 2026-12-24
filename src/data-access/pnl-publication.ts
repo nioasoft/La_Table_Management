@@ -86,17 +86,17 @@ const viewerRow = (userId: string, companyId: string, month: string) => ({
   where: isCurrent(companyId, month),
 });
 
-export async function viewerReportOf(userId: string, companyId: string, month: string): Promise<PnlReport | null> {
+export async function viewerReportOf(userId: string, companyId: string, month: string): Promise<{ report: PnlReport; nameHe: string } | null> {
   const scope = viewerRow(userId, companyId, month);
   const [row] = await database
-    .select({ report: pnlPublication.report })
+    .select({ report: pnlPublication.report, nameHe: hashavshevetCompany.nameHe })
     .from(pnlPublication)
     .innerJoin(userCompanyAccess, scope.join)
     .innerJoin(hashavshevetCompany, scope.company)
     .where(scope.where)
     .orderBy(desc(pnlPublication.version))
     .limit(1);
-  return row?.report ?? null;
+  return row ?? null;
 }
 
 /** The same version's report and movements together, so they can not come from two approvals. */

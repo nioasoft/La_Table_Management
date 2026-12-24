@@ -12,7 +12,7 @@ export async function GET(request: NextRequest, { params }: CompanyRouteContext)
   return withPnlViewer(request, "pnl.viewer_report_failed", async (userId) => {
     const query = pnlViewerReportQuerySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
     if (!query.success) return invalidBody(query.error);
-    const report = await viewerReportOf(userId, (await params).id, query.data.month);
-    return report ? ok(report) : fail(pnlCopy.notApproved, 404);
+    const found = await viewerReportOf(userId, (await params).id, query.data.month);
+    return found ? ok(found.report) : fail(pnlCopy.notApproved, 404);
   });
 }

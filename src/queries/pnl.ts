@@ -88,6 +88,9 @@ const sendJson = <T>(method: "POST" | "PATCH" | "PUT", url: string, payload: unk
 
 export const exportUrl = (companyId: string, month: string) => companyUrl(companyId, `export?month=${month}`);
 
+/** The approved copy, for a view-only user. */
+export const viewerExportUrl = (companyId: string, month: string) => viewerUrl(companyId, `export?month=${month}`);
+
 /** For the sidebar: whether to show the module at all. */
 export function usePnlAccess(enabled: boolean) {
   return useQuery({
