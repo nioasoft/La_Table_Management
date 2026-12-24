@@ -19,8 +19,9 @@ export interface OpenCell {
 export const LINE = "border-b border-border";
 /** Narrow on a phone, also on its side: there every bit goes to the months. */
 export const STICKY = "sticky start-0 z-10 w-40 min-w-40 border-e sm:pointer-fine:w-60 sm:pointer-fine:min-w-60";
-/** The report month, set apart from the grey of the section rows. */
-const MONTH_TINT = "bg-indigo-50 dark:bg-indigo-950/50";
+/** The report month stands out by a frame around a clean column, not by a color: colors are for the marks. */
+export const MONTH_START = "border-s-2 border-s-foreground/70 bg-background";
+export const MONTH_END = "border-e-2 border-e-foreground/70 bg-background";
 
 interface AmountCellsProps {
   columns: PnlReport["columns"];
@@ -28,7 +29,7 @@ interface AmountCellsProps {
   reportMonth: string;
   className?: string;
   amountClassName?: (cell: Cell) => string | false;
-  /** Colors for the report month's two cells, in place of its usual tint. */
+  /** Added to the report month's two cells. */
   monthClassName?: (cell: Cell) => string;
   /** Per column: the share is above the target. */
   overTarget?: readonly boolean[];
@@ -46,12 +47,13 @@ export function AmountCells({ columns, cells, reportMonth, className, amountClas
     const flag = cells[i].flag ?? null;
     const amount = column.hasData ? formatAmount(cells[i].amount) : "";
     const text = mark === "missing" ? pnlCopy.marks.missing : amount;
-    const tint = column.key === reportMonth && (monthClassName?.(cells[i]) ?? MONTH_TINT);
+    const isReportMonth = column.key === reportMonth;
+    const ownClass = isReportMonth && monthClassName?.(cells[i]);
     const isOpen = drill?.open?.rowId === drill?.rowId && drill?.open?.columnKey === column.key;
     return (
       <Fragment key={column.key}>
         <td
-          className={cn(LINE, "whitespace-nowrap border-s ps-3 py-1.5 text-start tabular-nums", className, amountClassName?.(cells[i]), tint)}
+          className={cn(LINE, "whitespace-nowrap border-s ps-3 py-1.5 text-start tabular-nums", className, amountClassName?.(cells[i]), isReportMonth && MONTH_START, ownClass)}
         >
           {drill && text ? (
             <button
@@ -77,7 +79,7 @@ export function AmountCells({ columns, cells, reportMonth, className, amountClas
             </span>
           )}
         </td>
-        <td className={cn(LINE, "whitespace-nowrap pe-3 ps-2 py-1.5 text-start text-xs tabular-nums text-muted-foreground", className, tint)}>
+        <td className={cn(LINE, "whitespace-nowrap pe-3 ps-2 py-1.5 text-start tabular-nums text-muted-foreground", className, isReportMonth && MONTH_END, ownClass, "text-xs")}>
           <span dir="ltr" className={cn(overTarget?.[i] && cn("rounded px-1 py-0.5 font-semibold", ABOVE_TARGET_STYLE))}>
             {column.hasData ? formatShare(cells[i].share) : ""}
           </span>
