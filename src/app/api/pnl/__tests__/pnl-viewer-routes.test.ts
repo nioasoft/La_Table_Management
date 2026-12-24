@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
     viewerCompanies: vi.fn(),
     viewerReportOf: vi.fn(),
     viewerMovementsOf: vi.fn(),
+    companyNamesByUser: vi.fn(),
     listUserCompanies: vi.fn(),
     saveUserCompanies: vi.fn(),
   },
@@ -31,7 +32,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/utils/auth", () => ({
   auth: { api: { getSession: async () => h.session && { session: { id: "s", userId: h.session.id }, user: h.session } } },
 }));
-vi.mock("@/data-access/users", () => ({ getUserById: async () => h.row }));
+vi.mock("@/data-access/users", () => ({ getUserById: async () => h.row, getUsers: async () => [{ id: "u-2" }], getPendingUsers: async () => [], getUserStats: async () => null }));
 vi.mock("@/data-access/pnl", () => h.pnl);
 vi.mock("@/data-access/pnl-publication", () => h.publication);
 vi.mock("@/data-access/pnl-revenue-check", () => ({ loadRevenueCheckSource: async () => null }));
@@ -45,6 +46,7 @@ import { GET as viewerExport } from "@/app/api/pnl/viewer/companies/[id]/export/
 import { GET as viewerReportRoute } from "@/app/api/pnl/viewer/companies/[id]/report/route";
 import { GET as viewerCompanies } from "@/app/api/pnl/viewer/route";
 import { GET as getUserCompanies, PUT as putUserCompanies } from "@/app/api/users/[userId]/pnl-companies/route";
+import { GET as getUsersRoute } from "@/app/api/users/route";
 import { requireAdminOrSuperUser, requireAnyAuthenticatedUser, requireAuth, requireSuperUser } from "@/lib/api-middleware";
 import { buildReport } from "@/lib/pnl/build-report";
 import { PUBLISHED_VIEW, viewerReport } from "@/lib/pnl/publication";
@@ -245,6 +247,14 @@ describe("a user's restaurants", () => {
     expect(h.publication.saveUserCompanies).toHaveBeenCalledWith("u-2", ["c-1"], "u-1");
     h.publication.saveUserCompanies.mockResolvedValue(false);
     expect((await save()).status).toBe(404);
+  });
+
+  it("are listed beside their users, for the office only", async () => {
+    h.publication.companyNamesByUser.mockResolvedValue({ "u-2": ["מסעדה"] });
+    expect((await getUsersRoute(get("/users"))).status).toBe(403);
+    expect(h.publication.companyNamesByUser).not.toHaveBeenCalled();
+    signIn("super_user");
+    expect(await (await getUsersRoute(get("/users"))).json()).toMatchObject({ companyNames: { "u-2": ["מסעדה"] } });
   });
 
   it("are not set by an admin", async () => {

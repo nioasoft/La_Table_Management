@@ -53,6 +53,7 @@ import {
 import type { User, UserRole, UserStatus } from "@/db/schema";
 import { PermissionsEditor } from "@/components/permissions-editor";
 import { UserCompaniesDialog } from "@/components/pnl/user-companies-dialog";
+import { shortCompanyName } from "@/lib/debt-aging/copy";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { AddUserDialog } from "@/components/add-user-dialog";
 import { he } from "@/lib/translations/he";
@@ -70,6 +71,8 @@ export default function AdminUsersPage() {
   const queryClient = useQueryClient();
   const [isLoading, setIsLoading] = useState(true);
   const [users, setUsers] = useState<UserWithExtras[]>([]);
+  /** The restaurants each view-only user was given, by user id. */
+  const [companyNames, setCompanyNames] = useState<Record<string, string[]>>({});
   const [filteredUsers, setFilteredUsers] = useState<UserWithExtras[]>([]);
   const [stats, setStats] = useState<{
     total: number;
@@ -149,6 +152,7 @@ export default function AdminUsersPage() {
       }
       const data = await response.json();
       setUsers(data.users || []);
+      setCompanyNames(data.companyNames || {});
       setStats(data.stats || null);
     } catch (error) {
       console.error("Error fetching users:", error);
@@ -556,6 +560,9 @@ export default function AdminUsersPage() {
                       {getRoleBadge(user.role)}
                     </div>
                     <p className="text-sm text-muted-foreground">{user.email}</p>
+                    {user.role === "franchisee_owner" && (
+                      <p className="text-sm">{pnlCopy.userCompaniesList((companyNames[user.id] ?? []).map(shortCompanyName))}</p>
+                    )}
                     <p className="text-xs text-muted-foreground">
                       {he.admin.users.info.registered} {new Date(user.createdAt).toLocaleDateString("he-IL")}
                       {user.approvedAt && (
@@ -866,7 +873,7 @@ export default function AdminUsersPage() {
         <UserCompaniesDialog
           user={companiesFor.user}
           saveLabel={companiesFor.approve ? pnlCopy.approveUser : pnlCopy.save}
-          onSaved={companiesFor.approve ? () => approveAs(companiesFor.user.id, "franchisee_owner") : undefined}
+          onSaved={companiesFor.approve ? () => approveAs(companiesFor.user.id, "franchisee_owner") : fetchUsers}
           onClose={() => setCompaniesFor(null)}
         />
       )}

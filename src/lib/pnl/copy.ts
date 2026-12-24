@@ -26,6 +26,7 @@ export const pnlCopy = {
   viewerNoCompaniesHint: "אפשר לפנות למשרד כדי לקבל גישה.",
   viewerHint: "לחיצה על כל סכום פותחת את הפירוט שמאחוריו.",
   userCompanies: "סניפים",
+  userCompaniesList: (names: readonly string[]) => (names.length > 0 ? `סניפים: ${names.join(", ")}` : "עוד לא נבחרו סניפים"),
   userCompaniesTitle: (name: string) => `הסניפים של ${name}`,
   userCompaniesHint: "המשתמש יראה רק את הסניפים שנבחרו, ורק חודשים שאושרו לצפייה.",
   companiesLoading: "טוען סניפים…",
