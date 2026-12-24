@@ -117,6 +117,10 @@ function useFolding(report: PnlReport) {
   };
 }
 
+/** On a viewer's upright phone the numbers come first and fill the screen; the explanations go under them. */
+const PHONE_LAST = "max-sm:portrait:pointer-coarse:order-last";
+const PHONE_FULL = "max-sm:portrait:pointer-coarse:w-full";
+
 interface ReportTableProps {
   companyId: string;
   report: PnlReport;
@@ -146,7 +150,7 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
     [...rows].find((row) => row.dataset.account === found.accountKey)?.scrollIntoView({ block: "center", inline: "nearest" });
   }, [found]);
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       {!approvedMonth && (
         <AccountSearch
           report={report}
@@ -157,8 +161,10 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
         />
       )}
       <ReviewBar companyId={companyId} canEdit={canEdit} isViewer={approvedMonth !== undefined} report={report} onPick={pick} onDone={done} />
-      <MarkLegend marks={approvedMonth ? VIEWER_MARKS : undefined} />
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className={cn(approvedMonth && PHONE_LAST)}>
+        <MarkLegend marks={approvedMonth ? VIEWER_MARKS : undefined} />
+      </div>
+      <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2", approvedMonth && PHONE_LAST)}>
         <Button type="button" size="sm" variant="outline" disabled={isAllClosed} onClick={closeAll}>
           <ChevronsDownUp aria-hidden="true" />
           {pnlCopy.closeAll}
@@ -166,8 +172,8 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
         <p className="text-sm text-muted-foreground">{approvedMonth ? pnlCopy.viewerHint : pnlCopy.movementsHint}</p>
       </div>
       {/* relative: keeps the screen-reader texts inside, or they widen the whole page on a phone. */}
-      <div ref={scroller} className="relative w-fit max-w-full overflow-x-auto rounded-lg border" tabIndex={0} role="region" aria-label={pnlCopy.pageTitle}>
-        <table className="border-separate border-spacing-0 text-sm">
+      <div ref={scroller} className={cn("relative w-fit max-w-full overflow-x-auto rounded-lg border", approvedMonth && PHONE_FULL)} tabIndex={0} role="region" aria-label={pnlCopy.pageTitle}>
+        <table className={cn("border-separate border-spacing-0 text-sm", approvedMonth && PHONE_FULL)}>
           <thead>
             <HeaderRow report={report} />
           </thead>
