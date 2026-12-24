@@ -1,5 +1,5 @@
 import { departmentOf, LABOR_SECTION, type Department } from "./departments";
-import { flagOf, historyOf, type CellFlag } from "./flags";
+import { flagOf, historyOf, isWaterAccount, type CellFlag } from "./flags";
 import { reportColumns, type ColumnSpec, type ReportView } from "./months";
 
 /**
@@ -212,7 +212,7 @@ interface Row {
   marks: Array<Pick<AccountCell, "mark" | "note"> & { ledger: number; replaced: number | null }>;
 }
 
-function markOf(input: ReportInput, amounts: Amounts, row: Pick<Row, "accountKey" | "section">, month: string): Row["marks"][number] {
+function markOf(input: ReportInput, amounts: Amounts, row: Pick<Row, "accountKey" | "info" | "section">, month: string): Row["marks"][number] {
   const { accountKey, section } = row;
   const ledger = amounts.ledgerOf(accountKey, month);
   const setting = amounts.settingOf(accountKey, month);
@@ -222,7 +222,10 @@ function markOf(input: ReportInput, amounts: Amounts, row: Pick<Row, "accountKey
   // Year-end entries are irregular by nature.
   if (month > input.flagUntil || section.kind === "finance") return { ...own, mark: null };
   const history = historyOf(month).map((m) => amounts.shown(accountKey, m));
-  const flag = flagOf(ledger, history, { expense: section.kind === "expense" });
+  const flag = flagOf(ledger, history, {
+    expense: section.kind === "expense",
+    water: isWaterAccount(row.info?.name ?? accountKey),
+  });
   if (!flag || !setting?.current) return { ...own, mark: flag };
   return { ...own, mark: setting.problem ? "problem" : setting.checked ? "checked" : flag };
 }
