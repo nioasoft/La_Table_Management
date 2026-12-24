@@ -3,6 +3,7 @@ import {
   requireAdminOrSuperUser,
   isAuthError,
 } from "@/lib/api-middleware";
+import { companyNamesByUser } from "@/data-access/pnl-publication";
 import { getUsers, getPendingUsers, getUserStats } from "@/data-access/users";
 
 /**
@@ -27,7 +28,10 @@ export async function GET(request: NextRequest) {
     const includeStats = searchParams.get("stats") === "true";
     const stats = includeStats ? await getUserStats() : null;
 
-    return NextResponse.json({ users, stats });
+    // What each view-only user was given, shown beside their name
+    const companyNames = await companyNamesByUser();
+
+    return NextResponse.json({ users, stats, companyNames });
   } catch (error) {
     console.error("Error fetching users:", error);
     return NextResponse.json(

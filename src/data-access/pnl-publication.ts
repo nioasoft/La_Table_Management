@@ -117,6 +117,18 @@ export async function viewerMovementsOf(
   return row ?? null;
 }
 
+/** For the users screen: the names of the restaurants each user was given, by user id. */
+export async function companyNamesByUser(): Promise<Record<string, string[]>> {
+  const rows = await database
+    .select({ userId: userCompanyAccess.userId, nameHe: hashavshevetCompany.nameHe })
+    .from(userCompanyAccess)
+    .innerJoin(hashavshevetCompany, and(eq(hashavshevetCompany.id, userCompanyAccess.companyId), eq(hashavshevetCompany.pnlEnabled, true)))
+    .orderBy(asc(hashavshevetCompany.nameHe));
+  const names: Record<string, string[]> = {};
+  for (const { userId, nameHe } of rows) (names[userId] ??= []).push(nameHe);
+  return names;
+}
+
 /** The restaurants a user was given. */
 export async function listUserCompanies(userId: string): Promise<string[]> {
   const rows = await database.select({ companyId: userCompanyAccess.companyId }).from(userCompanyAccess).where(eq(userCompanyAccess.userId, userId));
