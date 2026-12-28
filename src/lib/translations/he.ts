@@ -3187,6 +3187,8 @@ export const he = {
     difference: "הפרש",
     approve: "אישור",
     toReview: "לבדיקה",
+    openBkmv: "מבנה אחיד",
+    openBkmvHint: "פתיחת המבנה האחיד של הזכיין בלשונית חדשה",
     matched: "תואם",
     needsReview: "לבדיקה",
     autoApproved: "אושר אוטומטית",

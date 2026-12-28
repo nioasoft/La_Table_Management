@@ -1185,7 +1185,42 @@ export async function getSessionWithComparisons(sessionId: string): Promise<{
     .where(eq(reconciliationComparison.sessionId, sessionId))
     .orderBy(desc(reconciliationComparison.absoluteDifference));
 
-  return { session, comparisons };
+  // A franchisee with nothing booked against the supplier has no linked file, yet that gap is
+  // exactly when the office wants to open it: offer their newest file covering the period.
+  const unlinked = comparisons.filter((c) => !c.franchiseeFileId).map((c) => c.franchiseeId);
+  const newest = await newestBkmvFiles(unlinked, session.periodStartDate, session.periodEndDate);
+
+  return {
+    session,
+    comparisons: comparisons.map((c) => ({
+      ...c,
+      bkmvFileId: c.franchiseeFileId ?? newest.get(c.franchiseeId) ?? null,
+    })),
+  };
+}
+
+/** The newest approved BKMV file overlapping the period, by franchisee id. */
+async function newestBkmvFiles(
+  franchiseeIds: string[],
+  periodStart: string,
+  periodEnd: string
+): Promise<Map<string, string>> {
+  if (franchiseeIds.length === 0) return new Map();
+  const files = await database
+    .select({ id: uploadedFile.id, franchiseeId: uploadedFile.franchiseeId })
+    .from(uploadedFile)
+    .where(
+      and(
+        inArray(uploadedFile.franchiseeId, franchiseeIds),
+        isNotNull(uploadedFile.bkmvProcessingResult),
+        lte(uploadedFile.periodStartDate, periodEnd),
+        gte(uploadedFile.periodEndDate, periodStart),
+        inArray(uploadedFile.processingStatus, ["approved", "auto_approved"])
+      )
+    )
+    .orderBy(uploadedFile.createdAt);
+  // Oldest first, so the newest file is the one left in the map
+  return new Map(files.flatMap((f) => (f.franchiseeId ? [[f.franchiseeId, f.id] as const] : [])));
 }
 
 // ============================================================================
