@@ -75,6 +75,8 @@ export interface ReconciliationComparisonWithDetails extends ReconciliationCompa
   franchiseeName: string;
   franchiseeCode: string;
   brandName: string | null;
+  /** The uniform-structure (BKMV) file to open for this row, null when none covers the period. */
+  bkmvFileId: string | null;
 }
 
 export interface ReconciliationReviewQueueItem {

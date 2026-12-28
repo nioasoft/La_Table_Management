@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "./StatusBadge";
 import { ComparisonNotes } from "./ComparisonNotes";
 import { cn } from "@/lib/utils";
-import { Check, AlertTriangle, RefreshCw } from "lucide-react";
+import { Check, AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
+import { he } from "@/lib/translations/he";
 import type { ReconciliationComparisonWithDetails } from "@/types/reconciliation-v2";
 import { RECONCILIATION_THRESHOLD } from "@/types/reconciliation-v2";
 
@@ -65,6 +66,18 @@ export function ComparisonRow({
           <span className="text-xs text-muted-foreground">
             {comparison.brandName || "-"}
           </span>
+          {comparison.bkmvFileId && (
+            <a
+              href={`/admin/bkmvdata/review/${comparison.bkmvFileId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={he.reconciliationV2.openBkmvHint}
+              className="mt-1 inline-flex w-fit items-center gap-1 text-xs text-primary hover:underline"
+            >
+              <ExternalLink className="h-3 w-3" aria-hidden />
+              {he.reconciliationV2.openBkmv}
+            </a>
+          )}
         </div>
       </td>
 
