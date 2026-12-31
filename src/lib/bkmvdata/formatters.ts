@@ -18,3 +18,8 @@ export function formatYearMonth(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
 }
+
+/** Format a Date to YYYY-MM-DD in local time (toISOString would shift Israeli dates back a day). */
+export function formatLocalDate(date: Date): string {
+  return `${formatYearMonth(date)}-${String(date.getDate()).padStart(2, '0')}`;
+}

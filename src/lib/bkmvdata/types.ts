@@ -16,6 +16,8 @@ export interface BkmvTransaction {
   resolvedAccountKey: string;
   /** A credit that only cancels a payment — not a purchase (see cancelled-payments.ts). */
   isCancelledPayment?: boolean;
+  /** A credit that stands against money coming IN from a bank or card — maybe a refund, not a purchase. */
+  isBankCredit?: boolean;
 }
 
 export interface BkmvAccount {
@@ -75,11 +77,19 @@ export interface AccountSortLabel {
   count: number;
 }
 
+/** A counted credit that may be a refund. Date is YYYY-MM-DD, amount includes VAT. */
+export interface BankCredit {
+  date: string;
+  amount: number;
+}
+
 export interface MonthlyBreakdownEntry {
   supplierId: string | null;
   supplierName: string;
   amount: number;
   transactionCount: number;
+  /** Credits included in `amount` that someone should look at (see findBankCredits). */
+  bankCredits?: BankCredit[];
 }
 
 export type MonthlyBreakdown = Record<string, MonthlyBreakdownEntry[]>;

@@ -1,6 +1,6 @@
-import type { BkmvTransaction, MonthlyBreakdown, MonthlyBreakdownEntry } from './types';
+import type { BankCredit, BkmvTransaction, MonthlyBreakdown, MonthlyBreakdownEntry } from './types';
 import { SUPPLIER_SKIP_PATTERNS } from './constants';
-import { formatYearMonth } from './formatters';
+import { formatLocalDate, formatYearMonth } from './formatters';
 
 /**
  * The supplier a BKMV name counts toward — only when matched 100% (exact or
@@ -28,7 +28,7 @@ export function buildMonthlyBreakdown(
   transactions: BkmvTransaction[],
   supplierIdMap?: Map<string, string | null>
 ): MonthlyBreakdown {
-  const breakdown: Record<string, Map<string, { amount: number; count: number }>> = {};
+  const breakdown: Record<string, Map<string, { amount: number; count: number; bankCredits: BankCredit[] }>> = {};
 
   for (const tx of transactions) {
     if (tx.side !== 'credit' || tx.amount === 0 || tx.isCancelledPayment) {
@@ -50,11 +50,15 @@ export function buildMonthlyBreakdown(
     }
 
     const current = breakdown[monthKey].get(supplierKey);
+    const bankCredits = tx.isBankCredit
+      ? [{ date: formatLocalDate(tx.documentDate), amount: tx.amount }]
+      : [];
     if (current) {
       current.amount += tx.amount;
       current.count++;
+      current.bankCredits.push(...bankCredits);
     } else {
-      breakdown[monthKey].set(supplierKey, { amount: tx.amount, count: 1 });
+      breakdown[monthKey].set(supplierKey, { amount: tx.amount, count: 1, bankCredits });
     }
   }
 
@@ -68,6 +72,7 @@ export function buildMonthlyBreakdown(
         supplierName,
         amount: data.amount,
         transactionCount: data.count,
+        ...(data.bankCredits.length > 0 && { bankCredits: data.bankCredits }),
       });
     }
     result[month].sort((a, b) => b.amount - a.amount);
@@ -104,6 +109,21 @@ export function getAmountForPeriod(
   }
 
   return hasData ? total : null;
+}
+
+/** The supplier's flagged bank credits in the period, oldest first. */
+export function getBankCreditsForPeriod(
+  monthlyBreakdown: MonthlyBreakdown,
+  supplierId: string,
+  periodStart: string,
+  periodEnd: string
+): BankCredit[] {
+  return Object.entries(monthlyBreakdown)
+    .filter(([month]) => month >= periodStart.slice(0, 7) && month <= periodEnd.slice(0, 7))
+    .flatMap(([, entries]) => entries)
+    .filter((entry) => entry.supplierId === supplierId)
+    .flatMap((entry) => entry.bankCredits ?? [])
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /**

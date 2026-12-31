@@ -14,6 +14,7 @@ export type {
   AllAccountSummary,
   BkmvParseResult,
   AccountSortLabel,
+  BankCredit,
   MonthlyBreakdownEntry,
   MonthlyBreakdown,
   AccountCategory,
@@ -73,6 +74,7 @@ export {
 export {
   buildMonthlyBreakdown,
   getAmountForPeriod,
+  getBankCreditsForPeriod,
   mergeMonthlyBreakdown,
   changedMonths,
   groupIntoConsecutiveRuns,

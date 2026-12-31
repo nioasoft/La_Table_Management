@@ -53,19 +53,29 @@ function groupBy<T>(items: T[], keyOf: (item: T) => string): Map<string, T[]> {
 }
 
 /**
- * The other side of a transaction's journal as a comparable string, or null when
- * it is missing or includes anything that is not a payment account.
+ * The other side of a transaction's journal, or null when it is missing or
+ * includes anything that is not a payment account.
  */
-function paymentCounterSide(
+function paymentLegs(
   tx: BkmvTransaction,
   journals: Map<string, BkmvTransaction[]>
-): string | null {
+): BkmvTransaction[] | null {
   const account = raw(tx, RAW.account);
   const legs = (journals.get(journalKey(tx)) ?? []).filter(
     (leg) => leg.amount !== 0 && raw(leg, RAW.account) !== account
   );
   if (legs.length === 0) return null;
   if (!legs.every((leg) => PAYMENT_ACCOUNT_PATTERN.test(leg.counterpartyName))) return null;
+  return legs;
+}
+
+/** The payment side of a journal as a comparable string. */
+function paymentCounterSide(
+  tx: BkmvTransaction,
+  journals: Map<string, BkmvTransaction[]>
+): string | null {
+  const legs = paymentLegs(tx, journals);
+  if (!legs) return null;
   return legs
     .map((leg) => `${raw(leg, RAW.account)}:${agorot(leg)}`)
     .sort()
@@ -111,4 +121,32 @@ export function findCancelledPayments(transactions: BkmvTransaction[]): Set<Bkmv
   }
 
   return cancelled;
+}
+
+/**
+ * Credits that MAY be a supplier's refund: the money went into a bank or card
+ * account, for exactly this amount, and no cancelled payment explains it. Some are
+ * booked that way and are still real purchases, so they stay counted and are only
+ * pointed out on the reconciliation row.
+ *
+ * The amounts must balance: some bookkeepers' exports reuse one journal number for
+ * unrelated entries, and there a real invoice sits next to a stranger's card line.
+ */
+export function findBankCredits(
+  transactions: BkmvTransaction[],
+  cancelled: Set<BkmvTransaction>
+): Set<BkmvTransaction> {
+  const journals = groupBy(transactions, journalKey);
+  return new Set(
+    transactions.filter((tx) => {
+      if (tx.side !== 'credit' || tx.amount <= 0 || cancelled.has(tx)) return false;
+      if (PAYMENT_ACCOUNT_PATTERN.test(tx.counterpartyName)) return false;
+      const legs = paymentLegs(tx, journals);
+      return (
+        !!legs &&
+        legs.every((leg) => leg.side === 'debit') &&
+        legs.reduce((sum, leg) => sum + agorot(leg), 0) === agorot(tx)
+      );
+    })
+  );
 }

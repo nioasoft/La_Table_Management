@@ -1872,6 +1872,8 @@ export type BkmvProcessingResult = {
     supplierName: string;
     amount: number;
     transactionCount: number;
+    /** Counted credits that may be a refund (src/lib/bkmvdata/cancelled-payments.ts) */
+    bankCredits?: Array<{ date: string; amount: number }>;
   }>>;
   /** Revenue accounts found in file (auto-detected by keywords) */
   revenueAccounts?: Array<{
