@@ -31,6 +31,11 @@ function formatCurrency(amount: string | number | null): string {
   }).format(num);
 }
 
+/** "2026-03-09" → "9.3.2026", without going through Date and its time zones. */
+function formatDate(date: string): string {
+  return date.split("-").reverse().map(Number).join(".");
+}
+
 export function ComparisonRow({
   comparison,
   onApprove,
@@ -104,6 +109,19 @@ export function ComparisonRow({
         )}
       >
         {formatCurrency(comparison.difference)}
+        {comparison.bankCredits.length > 0 && (
+          <div
+            title={he.reconciliationV2.bankCreditHint}
+            className="mt-1 max-w-[200px] whitespace-normal font-sans text-xs font-normal text-amber-700 dark:text-amber-400"
+          >
+            {he.reconciliationV2.bankCredit}
+            {comparison.bankCredits.map((credit, i) => (
+              <span key={i} className="block">
+                {formatCurrency(credit.amount)} · {formatDate(credit.date)}
+              </span>
+            ))}
+          </div>
+        )}
       </td>
 
       {/* Status */}

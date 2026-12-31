@@ -11,13 +11,15 @@ import {
   uploadedFile,
   type FranchiseeBkmvYear,
 } from "@/db/schema";
-import { eq, and, gte, lte, sql } from "drizzle-orm";
+import { eq, and, gte, lte, inArray, sql } from "drizzle-orm";
 import { getLiveBkmvFileMonths, flagSessionsStaleForMonths } from "@/data-access/bkmv-archive-ownership";
 import {
+  type BankCredit,
   type MonthlyBreakdown,
   groupMonthlyBreakdownByYear,
   aggregateSupplierMatchesFromBreakdown,
   getAmountForPeriod,
+  getBankCreditsForPeriod,
   mergeMonthlyBreakdown,
   changedMonths,
   archiveMonthOwners,
@@ -410,6 +412,47 @@ export async function getAllFranchiseeAmountsFromYearTable(
     }
   }
 
+  return result;
+}
+
+/**
+ * Credits from a bank or card counted as purchases from this supplier in the
+ * period, by franchisee id. Franchisees without any are left out.
+ */
+export async function getBankCreditsFromYearTable(
+  franchiseeIds: string[],
+  supplierId: string,
+  periodStart: string,
+  periodEnd: string
+): Promise<Map<string, BankCredit[]>> {
+  const result = new Map<string, BankCredit[]>();
+  if (franchiseeIds.length === 0) return result;
+
+  const records = await database
+    .select({
+      franchiseeId: franchiseeBkmvYear.franchiseeId,
+      monthlyBreakdown: franchiseeBkmvYear.monthlyBreakdown,
+    })
+    .from(franchiseeBkmvYear)
+    .where(
+      and(
+        inArray(franchiseeBkmvYear.franchiseeId, franchiseeIds),
+        gte(franchiseeBkmvYear.year, parseInt(periodStart.slice(0, 4), 10)),
+        lte(franchiseeBkmvYear.year, parseInt(periodEnd.slice(0, 4), 10))
+      )
+    )
+    .orderBy(franchiseeBkmvYear.year);
+
+  for (const record of records) {
+    const credits = getBankCreditsForPeriod(
+      record.monthlyBreakdown as MonthlyBreakdown,
+      supplierId,
+      periodStart,
+      periodEnd
+    );
+    if (credits.length === 0) continue;
+    result.set(record.franchiseeId, [...(result.get(record.franchiseeId) ?? []), ...credits]);
+  }
   return result;
 }
 

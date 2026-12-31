@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseContent } from "../parser";
 import { buildSupplierSummary } from "../summaries";
-import { buildMonthlyBreakdown } from "../monthly-breakdown";
+import { buildMonthlyBreakdown, getBankCreditsForPeriod } from "../monthly-breakdown";
 
 interface Leg {
   journal: number;
@@ -104,5 +104,36 @@ describe("cancelled payments are not purchases", () => {
     ]);
     const { transactions } = parseContent(legs.map(b100).join("\r\n"), "hashavshevet");
     expect(transactions.some((tx) => tx.isCancelledPayment)).toBe(false);
+  });
+});
+
+describe("bank credits are pointed out, and still counted", () => {
+  const flagged = (legs: Leg[], from = "2026-07-01", to = "2026-07-31") => {
+    const { transactions } = parseContent(legs.map(b100).join("\r\n"), "hashavshevet");
+    const breakdown = buildMonthlyBreakdown(transactions, new Map([["ספק", "s1"]]));
+    return getBankCreditsForPeriod(breakdown, "s1", from, to);
+  };
+
+  it("flags a refund into the bank with its date and amount", () => {
+    const refund = cancellation(3, 500, "88");
+    expect(purchases(refund)).toBe(500);
+    expect(flagged(refund)).toEqual([{ date: "2026-07-22", amount: 500 }]);
+    expect(flagged(refund, "2026-08-01", "2026-09-30")).toEqual([]);
+  });
+
+  it("does not flag invoices, or a cancellation that was already left out", () => {
+    expect(flagged(invoice(1, 1180, "977"))).toEqual([]);
+    expect(flagged([...payment(2, 500, "1"), ...cancellation(3, 500, "1")])).toEqual([]);
+  });
+
+  it("does not flag an invoice that shares a journal number with an unrelated card line", () => {
+    const supplier: Leg = { journal: 9, account: "ספק", side: "credit", amount: 2048 };
+    expect(flagged([supplier, { journal: 9, account: "כ.אשראי", side: "debit", amount: 11275.09 }])).toEqual([]);
+    expect(flagged([supplier, { journal: 9, account: "כ.אשראי", side: "credit", amount: 2048 }])).toEqual([]);
+  });
+
+  it("adds nothing to entries without a bank credit", () => {
+    const { transactions } = parseContent(invoice(1, 1180, "977").map(b100).join("\r\n"), "hashavshevet");
+    expect(buildMonthlyBreakdown(transactions)["2026-07"].every((e) => !("bankCredits" in e))).toBe(true);
   });
 });

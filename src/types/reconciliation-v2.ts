@@ -77,6 +77,8 @@ export interface ReconciliationComparisonWithDetails extends ReconciliationCompa
   brandName: string | null;
   /** The uniform-structure (BKMV) file to open for this row, null when none covers the period. */
   bkmvFileId: string | null;
+  /** Money back from a bank or card that was counted as a purchase; dates are YYYY-MM-DD. */
+  bankCredits: Array<{ date: string; amount: number }>;
 }
 
 export interface ReconciliationReviewQueueItem {

@@ -1180,13 +1180,28 @@ export async function getSessionWithComparisons(sessionId: string): Promise<{
   // A franchisee with nothing booked against the supplier has no linked file, yet that gap is
   // exactly when the office wants to open it: offer their newest file covering the period.
   const unlinked = comparisons.filter((c) => !c.franchiseeFileId).map((c) => c.franchiseeId);
-  const newest = await newestBkmvFiles(unlinked, session.periodStartDate, session.periodEndDate);
+
+  // A counted bank credit can only explain a gap where the franchisee's side is the higher one.
+  const higherAtFranchisee = comparisons
+    .filter((c) => Number(c.franchiseeAmount) - Number(c.supplierAmount) > RECONCILIATION_THRESHOLD)
+    .map((c) => c.franchiseeId);
+  const { getBankCreditsFromYearTable } = await import("@/data-access/franchisee-bkmv-year");
+  const [newest, bankCredits] = await Promise.all([
+    newestBkmvFiles(unlinked, session.periodStartDate, session.periodEndDate),
+    getBankCreditsFromYearTable(
+      higherAtFranchisee,
+      session.supplierId,
+      session.periodStartDate,
+      session.periodEndDate
+    ),
+  ]);
 
   return {
     session,
     comparisons: comparisons.map((c) => ({
       ...c,
       bkmvFileId: c.franchiseeFileId ?? newest.get(c.franchiseeId) ?? null,
+      bankCredits: bankCredits.get(c.franchiseeId) ?? [],
     })),
   };
 }
