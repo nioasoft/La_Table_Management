@@ -52,14 +52,18 @@ function validAddresses(configured: string | undefined): string[] {
 
 /**
  * Reply-To of a reminder: the office mailbox plus every valid address in
- * DEBT_REMINDER_REPLY_TO (comma separated), so a supplier's answer reaches Reut
- * too. Kept in an env var because the repo is public.
+ * DEBT_REMINDER_REPLY_TO (comma separated), for anyone else who should get the
+ * suppliers' answers. Kept in an env var because the repo is public.
  */
 export function debtReplyTo(configured: string | undefined): string[] {
   return [...new Set([OFFICE_MAILBOX, ...validAddresses(configured)])];
 }
 
-/** Who hears about a supplier that ignores its reminders: the same people, without the office mailbox. */
+/**
+ * Who hears about a supplier that ignores its reminders: DEBT_ESCALATION_TO
+ * (comma separated). Separate from the Reply-To, because Reut wants this alert
+ * but not the suppliers' answers.
+ */
 export function escalationRecipients(configured: string | undefined): string[] {
-  return [...new Set(validAddresses(configured))].filter((a) => a.toLowerCase() !== OFFICE_MAILBOX);
+  return [...new Set(validAddresses(configured))];
 }
