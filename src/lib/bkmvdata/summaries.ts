@@ -39,7 +39,7 @@ export function buildSupplierSummary(result: BkmvParseResult): void {
   const summary = new Map<string, SupplierPurchaseSummary>();
 
   for (const tx of result.transactions) {
-    if (tx.side !== 'credit' || tx.amount === 0) {
+    if (tx.side !== 'credit' || tx.amount === 0 || tx.isCancelledPayment) {
       continue;
     }
 
