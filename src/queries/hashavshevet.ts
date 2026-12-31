@@ -38,7 +38,6 @@ export interface ResolveRequest {
 
 export const hashavshevetKeys = {
   all: ["hashavshevet"] as const,
-  awaitingCount: () => [...hashavshevetKeys.all, "awaiting-count"] as const,
   companies: () => [...hashavshevetKeys.all, "companies"] as const,
   mappings: () => [...hashavshevetKeys.all, "mappings"] as const,
   sends: () => [...hashavshevetKeys.all, "sends"] as const,
@@ -103,16 +102,6 @@ export function useSendMutation() {
     mutationFn: (req) => postJson<SendData>("/api/hashavshevet/send", req),
     // Also on failure: a 409 can follow companies that were already sent.
     onSettled: () => queryClient.invalidateQueries({ queryKey: hashavshevetKeys.all }),
-  });
-}
-
-/** Sends that need Reut (awaiting approval, unknown, stale pending); feeds the sidebar badge. */
-export function useAwaitingCount(enabled = true) {
-  return useQuery({
-    queryKey: hashavshevetKeys.awaitingCount(),
-    queryFn: async () => (await request<{ count: number }>("/api/hashavshevet/sends?count=awaiting")).count,
-    staleTime: 30_000,
-    enabled,
   });
 }
 

@@ -43,15 +43,23 @@ export function reminderGreeting(name: string | null): string {
 const OFFICE_MAILBOX = "office@latable.co.il";
 const emailSchema = z.email();
 
+function validAddresses(configured: string | undefined): string[] {
+  return (configured ?? "")
+    .split(",")
+    .map((a) => a.trim())
+    .filter((a) => emailSchema.safeParse(a).success);
+}
+
 /**
  * Reply-To of a reminder: the office mailbox plus every valid address in
  * DEBT_REMINDER_REPLY_TO (comma separated), so a supplier's answer reaches Reut
  * too. Kept in an env var because the repo is public.
  */
 export function debtReplyTo(configured: string | undefined): string[] {
-  const extra = (configured ?? "")
-    .split(",")
-    .map((a) => a.trim())
-    .filter((a) => emailSchema.safeParse(a).success);
-  return [...new Set([OFFICE_MAILBOX, ...extra])];
+  return [...new Set([OFFICE_MAILBOX, ...validAddresses(configured)])];
+}
+
+/** Who hears about a supplier that ignores its reminders: the same people, without the office mailbox. */
+export function escalationRecipients(configured: string | undefined): string[] {
+  return [...new Set(validAddresses(configured))].filter((a) => a.toLowerCase() !== OFFICE_MAILBOX);
 }

@@ -50,7 +50,7 @@ export default function HashavshevetSettingsPage() {
 
   const bothLoaded = mappings.data && companies.data;
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 p-4 sm:p-6">
       <div>
         <h1 className="text-2xl font-bold">{settingsCopy.title}</h1>
         <p className="mt-1 text-muted-foreground">{settingsCopy.subtitle}</p>

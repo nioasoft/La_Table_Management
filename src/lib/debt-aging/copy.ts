@@ -2,7 +2,7 @@ import type { PlanStatus } from "./reminders";
 
 /** Every Hebrew string of the debt-aging feature (screen, sync errors, email subject). */
 export const debtCopy = {
-  pageTitle: "גיול חובות ספקים",
+  pageTitle: "גיול חובות עמלות רשת",
   pageSubtitle:
     "עמלות שספקים עוד לא שילמו, לפי דוח הגיול בחשבשבת. שוטף+30 מהחשבונית הפתוחה הוותיקה, או יום התשלום הקבוע של הספק אם הוגדר בכרטיס.",
   paymentDay: (day: number) => `משלם ב-${day} לחודש`,
@@ -67,6 +67,8 @@ export const debtCopy = {
   } satisfies Record<PlanStatus, string>,
   // No amount: Reut does not want suppliers alarmed by a grand total.
   emailSubject: "תזכורת תשלום: יתרת עמלות פתוחה",
+  escalationSubject: (n: number) =>
+    n === 1 ? "ספק אחד לא שילם אחרי 5 תזכורות" : `${n} ספקים לא שילמו אחרי 5 תזכורות`,
 } as const;
 
 export function formatShekels(amount: number): string {

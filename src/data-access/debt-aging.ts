@@ -1,8 +1,9 @@
-import { and, asc, eq, inArray, isNotNull, max } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, max } from "drizzle-orm";
 
 import { database } from "@/db";
-import { debtReminderLog, hashavshevetCompany, hashavshevetReport, supplier, supplierOpenDebt } from "@/db/schema";
+import { debtReminderLog, emailLog, hashavshevetCompany, hashavshevetReport, supplier, supplierOpenDebt } from "@/db/schema";
 import { paymentContactOf } from "@/lib/debt-aging/contact";
+import { debtKey, DEBT_ESCALATION_ENTITY, escalatedKeysOf } from "@/lib/debt-aging/escalation";
 import type { DebtLine, SupplierDebtInput } from "@/lib/debt-aging/reminders";
 import { israelToday } from "@/lib/debt-aging/schedule";
 import type { DebtCompany, DebtSyncStore } from "@/lib/debt-aging/sync";
@@ -212,4 +213,28 @@ export async function finishReminder(id: string, status: "sent" | "failed", erro
     .update(debtReminderLog)
     .set({ status, error: error ?? null, updatedAt: new Date() })
     .where(eq(debtReminderLog.id, id));
+}
+
+/** How many reminders each still-open debt already got, by `debtKey` (supplier + its oldest open invoice). */
+export async function countRemindersByDebt(supplierIds: readonly string[]): Promise<Map<string, number>> {
+  if (supplierIds.length === 0) return new Map();
+  const rows = await database
+    .select({
+      supplierId: debtReminderLog.supplierId,
+      oldestOpenDate: debtReminderLog.oldestOpenDate,
+      sent: count(),
+    })
+    .from(debtReminderLog)
+    .where(and(inArray(debtReminderLog.supplierId, [...supplierIds]), inArray(debtReminderLog.status, COUNTED_AS_SENT)))
+    .groupBy(debtReminderLog.supplierId, debtReminderLog.oldestOpenDate);
+  return new Map(rows.map((r) => [debtKey(r), r.sent]));
+}
+
+/** Debts already reported to Reut. A failed email does not count, so the next run retries it. */
+export async function listEscalatedDebtKeys(): Promise<Set<string>> {
+  const rows = await database
+    .select({ metadata: emailLog.metadata })
+    .from(emailLog)
+    .where(and(eq(emailLog.entityType, DEBT_ESCALATION_ENTITY), inArray(emailLog.status, ["pending", "sent", "delivered"])));
+  return new Set(rows.flatMap((r) => escalatedKeysOf(r.metadata)));
 }

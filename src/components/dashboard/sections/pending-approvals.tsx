@@ -51,15 +51,15 @@ export function PendingApprovals() {
   const sessionItems = (periodStatus?.pendingApprovalDetails ?? []).map(
     (d: ApprovalDetail) => ({
       key: d.sessionId,
-      href: `/admin/reconciliation-v2?sessionId=${d.sessionId}`,
+      href: `/admin/reconciliation-v2/${d.supplierId}/${d.periodKey}?sessionId=${d.sessionId}`,
       supplierName: d.supplierName,
-      badge: "ממתין",
+      badge: "אישור סופי",
     })
   );
   const fileItems = (periodStatus?.pendingFileReviews ?? []).map(
     (d: FileReviewDetail) => ({
       key: d.fileId,
-      href: `/admin/supplier-files?supplierId=${d.supplierId}`,
+      href: `/admin/supplier-files/review/${d.fileId}`,
       supplierName: d.supplierName,
       badge: "קובץ לבדיקה",
     })
@@ -74,9 +74,9 @@ export function PendingApprovals() {
       title="ממתינים לאישור"
       icon={<FileCheck className="h-4 w-4" />}
       count={details.length}
-      linkHref="/admin/reconciliation-v2"
-      linkText="צפה בהכל"
-      emptyMessage="אין קבצים ממתינים לאישור"
+      linkHref="/admin/reconciliation-v2/sessions?status=completed"
+      linkText="כל ההתאמות שמחכות לאישור"
+      emptyMessage="אין התאמות או קבצים שמחכים לאישור"
       maxPreviewItems={MAX_PREVIEW}
       priority="high"
       isLoading={isLoading}

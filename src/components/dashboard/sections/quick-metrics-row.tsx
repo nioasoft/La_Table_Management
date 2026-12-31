@@ -16,6 +16,7 @@ import {
 import type { PeriodStatusResponse } from "@/app/api/dashboard/period-status/route";
 import type { SupplierCompletenessResponse } from "@/app/api/dashboard/supplier-completeness/route";
 import type { FranchiseeBkmvStatus } from "@/app/api/dashboard/upload-status/route";
+import { pendingApprovalSubtitle } from "../shared/pending-approval-subtitle";
 import { useDashboardPeriod } from "../dashboard-period-context";
 
 export function QuickMetricsRow() {
@@ -85,14 +86,14 @@ export function QuickMetricsRow() {
   const discrepancyAccent: "green" | "amber" | "red" =
     discrepancies === 0 ? "green" : discrepancies <= 5 ? "amber" : "red";
 
-  // --- Card 5: Pending approvals (files + pending cross-refs) ---
-  const pendingApprovalFiles =
-    periodStatus?.pendingActions?.items?.find((i) => i.type === "approval")
-      ?.count || 0;
-  const pendingCrossRefs =
+  // --- Card 5: Pending approvals. Counts exactly the items listed in the section it
+  // scrolls to; rows in the review queue are a different job and are only mentioned.
+  const pendingSessions = periodStatus?.pendingApprovalDetails?.length ?? 0;
+  const pendingFiles = periodStatus?.pendingFileReviews?.length ?? 0;
+  const pendingApproval = pendingSessions + pendingFiles;
+  const reviewQueueRows =
     periodStatus?.pendingActions?.items?.find((i) => i.type === "pending_cross_ref")
-      ?.count || 0;
-  const pendingApproval = pendingApprovalFiles + pendingCrossRefs;
+      ?.count ?? 0;
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
@@ -163,13 +164,7 @@ export function QuickMetricsRow() {
         <MetricCard
           label="ממתינים לאישור"
           value={pendingApproval}
-          subtitle={
-            pendingCrossRefs > 0 && pendingApprovalFiles > 0
-              ? `${pendingCrossRefs} הצלבות · ${pendingApprovalFiles} קבצים`
-              : pendingCrossRefs > 0
-                ? `${pendingCrossRefs} הצלבות ממתינות להשוואה`
-                : "קבצים ממתינים לבדיקה"
-          }
+          subtitle={pendingApprovalSubtitle(pendingSessions, pendingFiles, reviewQueueRows)}
           icon={<Clock className="h-5 w-5" />}
           colorClass={
             pendingApproval > 0

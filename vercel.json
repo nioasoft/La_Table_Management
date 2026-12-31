@@ -46,6 +46,10 @@
       "schedule": "30 7 * * *"
     },
     {
+      "path": "/api/cron/debt-aging-sync",
+      "schedule": "0 4 * * *"
+    },
+    {
       "path": "/api/cron/debt-reminders",
       "schedule": "0 8 * * *"
     }
