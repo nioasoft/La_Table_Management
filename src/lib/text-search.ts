@@ -7,12 +7,9 @@ function normalize(text: string): string {
     .trim();
 }
 
-/** True when every typed word appears in the supplier's name or code, in any order. An empty query matches all. */
-export function matchesSupplierSearch(
-  row: { supplierName?: string | null; supplierCode?: string | null },
-  query: string
-): boolean {
-  const haystack = normalize(`${row.supplierName ?? ""} ${row.supplierCode ?? ""}`);
+/** True when every typed word appears in one of the fields, in any order. An empty query matches all. */
+export function matchesSearch(fields: (string | null | undefined)[], query: string): boolean {
+  const haystack = normalize(fields.filter(Boolean).join(" "));
   return normalize(query)
     .split(" ")
     .every((word) => haystack.includes(word));

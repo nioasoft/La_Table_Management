@@ -36,7 +36,7 @@ import { toast } from "sonner";
 import { ReportPeriodSelector } from "@/components/reports/report-period-selector";
 import { getPeriodByKey } from "@/lib/settlement-periods";
 import { formatDateAsLocal, periodInRange } from "@/lib/date-utils";
-import { matchesSupplierSearch } from "@/lib/supplier-search";
+import { matchesSearch } from "@/lib/text-search";
 import type { SettlementPeriodType } from "@/db/schema";
 
 type SessionStatus = "in_progress" | "completed" | "file_approved" | "file_rejected";
@@ -145,7 +145,7 @@ export default function SessionsListPage() {
       (sessions ?? []).filter(
         (s) =>
           periodInRange(s.periodStartDate, s.periodEndDate, fromDate, toDate) &&
-          matchesSupplierSearch(s, search)
+          matchesSearch([s.supplierName, s.supplierCode], search)
       ),
     [sessions, fromDate, toDate, search]
   );
@@ -156,7 +156,7 @@ export default function SessionsListPage() {
       (missing ?? []).filter(
         (m) =>
           periodInRange(m.periodStartDate, m.periodEndDate, fromDate, toDate) &&
-          matchesSupplierSearch(m, search)
+          matchesSearch([m.supplierName, m.supplierCode], search)
       ),
     [missing, fromDate, toDate, search]
   );
