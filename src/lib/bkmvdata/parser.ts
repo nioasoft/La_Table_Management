@@ -19,6 +19,7 @@ import type {
   BkmvParseResult,
   BkmvSoftwareType,
 } from './types';
+import { findCancelledPayments } from './cancelled-payments';
 import { B100_FIELDS, B110_FIELDS } from './constants';
 
 /**
@@ -434,6 +435,16 @@ export function parseContent(textContent: string, _softwareType: BkmvSoftwareTyp
     if (!tx.resolvedAccountKey) {
       tx.resolvedAccountKey = accountNameToKey.get(counterparty) || '';
     }
+  }
+
+  const cancelledPayments = findCancelledPayments(result.transactions);
+  for (const tx of cancelledPayments) {
+    tx.isCancelledPayment = true;
+  }
+  if (cancelledPayments.size > 0) {
+    result.warnings.push(
+      `${cancelledPayments.size} ביטולי תשלום לא נספרו כקניות`
+    );
   }
 
   if (openingBalanceSkipped > 0) {
