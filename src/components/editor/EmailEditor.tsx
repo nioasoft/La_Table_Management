@@ -120,6 +120,10 @@ export function EmailEditor({
 
   const handleChange = useCallback(
     (editorState: EditorState, editor: LexicalEditorType) => {
+      // From the first edit on, the content belongs to the editor. Without this,
+      // an editor that opened empty took its own first letter back as the
+      // "initial value": it rebuilt the text and lost the cursor.
+      hasSetInitial.current = true;
       if (!onChange) return;
       editorState.read(() => {
         const rawHtml = $generateHtmlFromNodes(editor);
