@@ -44,6 +44,6 @@ export {
   type BreadcrumbItem,
 } from "./report-layout";
 
-// PDF Reports
-export { CommissionReportPDF, type CommissionReportData } from "./CommissionReportPDF";
-export { InvoiceReportPDF, type InvoiceData, type BrandGroup } from "./InvoiceReportPDF";
+// The PDF documents (CommissionReportPDF, InvoiceReportPDF) are deliberately not
+// re-exported: they pull @react-pdf/renderer into every screen that imports this
+// barrel. The API routes that render them import the files directly.
