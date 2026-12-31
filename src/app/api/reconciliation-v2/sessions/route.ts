@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdminOrSuperUser, isAuthError } from "@/lib/api-middleware";
 import { createReconciliationSession, getAllSessions } from "@/data-access/reconciliation-v2";
 import { getDatabaseError, isUniqueViolation, isConnectionError } from "@/lib/drizzle-errors";
+import { sessionErrorResponse } from "@/lib/reconciliation-session-errors";
 
 /**
  * GET /api/reconciliation-v2/sessions - List all reconciliation sessions
@@ -82,6 +83,12 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(session);
   } catch (error) {
+    const known = sessionErrorResponse(error);
+    if (known) {
+      console.warn("[create-session] refused:", (error as Error).message);
+      return NextResponse.json({ error: known.error }, { status: known.status });
+    }
+
     const dbError = getDatabaseError(error);
     console.error("Error creating reconciliation session:", {
       message: dbError.message,

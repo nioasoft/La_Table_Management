@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminOrSuperUser, isAuthError } from "@/lib/api-middleware";
 import { cloneSessionAndMatchAll } from "@/data-access/reconciliation-v2";
+import { getDatabaseError } from "@/lib/drizzle-errors";
+import { sessionErrorResponse } from "@/lib/reconciliation-session-errors";
 
 interface RouteParams {
   params: Promise<{ sessionId: string }>;
@@ -30,18 +32,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ success: true, ...result });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    console.error("[match-all] failed:", message);
-
-    if (message.includes("not found")) {
-      return NextResponse.json({ error: "הסשן לא נמצא" }, { status: 404 });
-    }
-    if (message.includes("archived")) {
-      return NextResponse.json(
-        { error: "לא ניתן להפעיל התאם הכל על סשן מאורכב" },
-        { status: 409 }
-      );
-    }
+    const known = sessionErrorResponse(error);
+    console.error("[match-all] failed:", known ? (error as Error).message : getDatabaseError(error));
+    if (known) return NextResponse.json({ error: known.error }, { status: known.status });
 
     return NextResponse.json(
       { error: "שגיאה בביצוע התאם הכל" },
