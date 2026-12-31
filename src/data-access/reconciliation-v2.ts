@@ -1940,7 +1940,7 @@ export async function getReconciliationHistory(filters?: {
 /**
  * Recalculate session statistics after comparison updates
  */
-async function recalculateSessionStats(sessionId: string): Promise<void> {
+export async function recalculateSessionStats(sessionId: string): Promise<void> {
   const statRows = await database
     .select({
       status: reconciliationComparison.status,

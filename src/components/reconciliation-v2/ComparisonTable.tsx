@@ -15,6 +15,7 @@ interface ComparisonTableProps {
   onApprove?: (comparisonId: string) => void;
   onSendToReview?: (comparisonId: string) => void;
   onRefresh?: (comparisonId: string) => void;
+  onUndoApproval?: (comparisonId: string) => void;
   isUpdating?: boolean;
   /** Comparison id currently being refreshed, so only that row spins. */
   refreshingComparisonId?: string | null;
@@ -25,6 +26,7 @@ export function ComparisonTable({
   onApprove,
   onSendToReview,
   onRefresh,
+  onUndoApproval,
   isUpdating,
   refreshingComparisonId,
 }: ComparisonTableProps) {
@@ -57,6 +59,7 @@ export function ComparisonTable({
               onApprove={onApprove}
               onSendToReview={onSendToReview}
               onRefresh={onRefresh}
+              onUndoApproval={onUndoApproval}
               isUpdating={isUpdating}
               isRefreshing={refreshingComparisonId === comparison.id}
             />

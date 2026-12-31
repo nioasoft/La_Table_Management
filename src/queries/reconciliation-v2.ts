@@ -320,6 +320,29 @@ export function useCreateReconciliationSession() {
 /**
  * Update comparison free-form notes
  */
+export function useUndoApproval() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (data: { comparisonId: string; sessionId: string }) => {
+      const res = await fetchWithTimeout(
+        `/api/reconciliation-v2/comparisons/${data.comparisonId}/undo-approval`,
+        { method: "POST" }
+      );
+      if (!res.ok) {
+        const error = await res.json().catch(() => ({}));
+        throw new Error(error.error || "שגיאה בביטול האישור");
+      }
+      return res.json();
+    },
+    onSuccess: (_, { sessionId }) => {
+      queryClient.invalidateQueries({ queryKey: reconciliationV2Keys.sessionWithComparisons(sessionId) });
+      queryClient.invalidateQueries({ queryKey: reconciliationV2Keys.sessions() });
+      queryClient.invalidateQueries({ queryKey: reconciliationV2Keys.reviewQueue() });
+    },
+  });
+}
+
 export function useUpdateComparisonNotes() {
   const queryClient = useQueryClient();
 
