@@ -29,11 +29,13 @@ import {
   type BkmvProcessingResult,
   type SupplierFileMapping,
 } from "@/db/schema";
-import { eq, and, desc, sql, count, max, gte, lte, or, ne, isNotNull, isNull, inArray } from "drizzle-orm";
+import { eq, and, desc, sql, count, gte, lte, or, ne, isNotNull, isNull, inArray } from "drizzle-orm";
 import { getAmountForPeriod, trustedSupplierId } from "@/lib/bkmvdata-parser";
 import { getVatRateForDate, DEFAULT_VAT_RATE } from "@/data-access/vatRates";
 import { calculateNetFromGross, roundAmount } from "@/lib/file-processor";
 import { getDatabaseError } from "@/lib/drizzle-errors";
+import { ReconciliationSessionError } from "@/lib/reconciliation-session-errors";
+import { reserveRunNumber } from "@/data-access/reconciliation-run-slot";
 
 // ============================================================================
 // CONSTANTS
@@ -441,7 +443,8 @@ export async function createReconciliationSession(
   periodEndDate: string,
   createdBy: string,
   supplierFileIds?: string[],
-  opts?: { runNumber?: number; parentSessionId?: string }
+  /** A rebuild: the active session this run replaces, and when its data was read. */
+  replaces?: { sessionId: string; readFrom: Date }
 ): Promise<ReconciliationSessionWithDetails | null> {
   // Get supplier info
   const supplierData = await database
@@ -850,22 +853,11 @@ export async function createReconciliationSession(
   let newSession: ReconciliationSession;
   try {
     newSession = await database.transaction(async (tx) => {
-      // run_number is unique per (supplier, period) INCLUDING archived rows, and
-      // it defaults to 1. So once any run has been archived (rebuild, match-all),
-      // a plain create collides and throws — "התחל סשן חדש" then deleted the
-      // session and failed to make its replacement, leaving the period with no
-      // session at all (אראל אריזות, 2026-07-27). Always take the next free run.
-      const [maxRun] = await tx
-        .select({ value: max(reconciliationSession.runNumber) })
-        .from(reconciliationSession)
-        .where(
-          and(
-            eq(reconciliationSession.supplierId, supplierId),
-            eq(reconciliationSession.periodStartDate, periodStartDate),
-            eq(reconciliationSession.periodEndDate, periodEndDate)
-          )
-        );
-      const nextRunNumber = opts?.runNumber ?? (maxRun?.value ?? 0) + 1;
+      const runNumber = await reserveRunNumber(
+        tx,
+        { supplierId, periodStartDate, periodEndDate },
+        replaces?.sessionId
+      );
 
       const [session] = await tx
         .insert(reconciliationSession)
@@ -878,8 +870,8 @@ export async function createReconciliationSession(
           periodEndDate,
           status: "in_progress",
           createdBy,
-          runNumber: nextRunNumber,
-          ...(opts?.parentSessionId ? { parentSessionId: opts.parentSessionId } : {}),
+          runNumber,
+          parentSessionId: replaces?.sessionId,
         })
         .returning();
 
@@ -913,9 +905,28 @@ export async function createReconciliationSession(
         })
         .where(eq(reconciliationSession.id, session.id));
 
-      return session;
+      if (!replaces) return session;
+
+      // Archive the source in the same transaction, so a failure leaves it
+      // intact and there is never a moment with two active runs. Last statement
+      // on purpose: a file or BKMV change that landed while we were reading
+      // re-flagged the source (the markers bump stale_at on every active session
+      // in scope). The new run may have missed it, so it inherits the flag.
+      const [archived] = await tx
+        .update(reconciliationSession)
+        .set({ archivedAt: new Date(), updatedAt: new Date() })
+        .where(eq(reconciliationSession.id, replaces.sessionId))
+        .returning({ staleAt: reconciliationSession.staleAt });
+      if (!archived?.staleAt || archived.staleAt <= replaces.readFrom) return session;
+
+      await tx
+        .update(reconciliationSession)
+        .set({ staleAt: archived.staleAt })
+        .where(eq(reconciliationSession.id, session.id));
+      return { ...session, staleAt: archived.staleAt };
     });
   } catch (error) {
+    if (error instanceof ReconciliationSessionError) throw error;
     const dbError = getDatabaseError(error);
     console.error("[createReconciliationSession] Transaction failed:", {
       supplierId,
@@ -953,7 +964,7 @@ export async function createReconciliationSession(
 /**
  * Rebuild a reconciliation session from the CURRENT data for its period:
  * picks up the latest supplier file(s) and the latest BKMV year amounts,
- * archives the stale source session, and creates a fresh run (runNumber+1).
+ * archives the stale source session, and creates a fresh run.
  *
  * Unlike cloneSessionAndMatchAll (which copies the source's stored amounts),
  * this recomputes BOTH the supplier and franchisee sides from scratch — use it
@@ -970,8 +981,12 @@ export async function rebuildReconciliationSession(
     .where(eq(reconciliationSession.id, sourceSessionId))
     .limit(1);
 
-  if (!source) throw new Error(`Source session ${sourceSessionId} not found`);
-  if (source.archivedAt) throw new Error("Cannot rebuild an archived session");
+  if (!source) {
+    throw new ReconciliationSessionError("not_found", `Source session ${sourceSessionId} not found`);
+  }
+  if (source.archivedAt) {
+    throw new ReconciliationSessionError("archived", "Cannot rebuild an archived session");
+  }
 
   const startedAt = new Date();
 
@@ -987,44 +1002,21 @@ export async function rebuildReconciliationSession(
     match?.supplierFileIds ?? (source.supplierFileId ? [source.supplierFileId] : []);
   const primaryFileId = match?.supplierFileId ?? source.supplierFileId;
   if (!primaryFileId) {
-    throw new Error("No supplier file available to rebuild this period");
+    throw new ReconciliationSessionError(
+      "no_supplier_file",
+      "No supplier file available to rebuild this period"
+    );
   }
 
-  // Build the fresh run first (runNumber+1 → no clash with the still-active
-  // source on the (supplier, period, run_number) unique index), then archive
-  // the source so a failure leaves the original session intact.
-  const newSession = await createReconciliationSession(
+  return createReconciliationSession(
     source.supplierId,
     primaryFileId,
     source.periodStartDate,
     source.periodEndDate,
     userId,
     fileIds,
-    { runNumber: source.runNumber + 1, parentSessionId: source.id }
+    { sessionId: source.id, readFrom: startedAt }
   );
-
-  if (!newSession) {
-    throw new Error("Failed to build rebuilt reconciliation session");
-  }
-
-  const [archived] = await database
-    .update(reconciliationSession)
-    .set({ archivedAt: new Date(), updatedAt: new Date() })
-    .where(eq(reconciliationSession.id, source.id))
-    .returning({ staleAt: reconciliationSession.staleAt });
-
-  // A file or BKMV change that landed while we were reading re-flagged the
-  // source (the markers bump stale_at on every active session in scope) — the
-  // new run may have missed it, so it inherits the flag instead of looking fresh.
-  if (archived?.staleAt && archived.staleAt > startedAt) {
-    await database
-      .update(reconciliationSession)
-      .set({ staleAt: archived.staleAt })
-      .where(eq(reconciliationSession.id, newSession.id));
-    return { ...newSession, staleAt: archived.staleAt };
-  }
-
-  return newSession;
 }
 
 /**
@@ -1482,12 +1474,10 @@ export async function cloneSessionAndMatchAll(
       .limit(1);
 
     if (!source) {
-      throw new Error(`Source session ${sourceSessionId} not found`);
+      throw new ReconciliationSessionError("not_found", `Source session ${sourceSessionId} not found`);
     }
 
-    if (source.archivedAt) {
-      throw new Error("Cannot run Match-All on an archived session");
-    }
+    const runNumber = await reserveRunNumber(tx, source, source.id);
 
     const sourceComparisons = await tx
       .select()
@@ -1500,7 +1490,7 @@ export async function cloneSessionAndMatchAll(
       .set({ archivedAt: new Date(), updatedAt: new Date() })
       .where(eq(reconciliationSession.id, sourceSessionId));
 
-    // Insert the new session at runNumber + 1, parent points back to source.
+    // Insert the new session as the next run, parent points back to source.
     const [newSession] = await tx
       .insert(reconciliationSession)
       .values({
@@ -1514,7 +1504,7 @@ export async function cloneSessionAndMatchAll(
         totalDifference: source.totalDifference,
         // The clone copies the source's amounts — stale ones stay flagged.
         staleAt: source.staleAt,
-        runNumber: source.runNumber + 1,
+        runNumber,
         parentSessionId: source.id,
         archivedAt: null,
         createdBy: reviewedBy,
