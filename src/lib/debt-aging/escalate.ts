@@ -18,7 +18,7 @@ export async function escalateUnpaid(plans: readonly SupplierPlan[], today: stri
   const escalations = selectEscalations(plans, sentByDebt, reported, today);
   if (escalations.length === 0) return [];
 
-  const recipients = escalationRecipients(process.env.DEBT_REMINDER_REPLY_TO);
+  const recipients = escalationRecipients(process.env.DEBT_ESCALATION_TO);
   if (recipients.length === 0) {
     console.error(JSON.stringify({ event: "debt_aging.escalation_no_recipient", suppliers: escalations.length }));
     return [];

@@ -57,15 +57,16 @@ describe("escalatedKeysOf", () => {
 });
 
 describe("escalationRecipients", () => {
-  it("leaves out the office mailbox and invalid addresses", () => {
-    expect(escalationRecipients("office@latable.co.il, reut@example.com, nope")).toEqual(["reut@example.com"]);
+  it("drops invalid and repeated addresses", () => {
+    expect(escalationRecipients("reut@example.com, nope, reut@example.com")).toEqual(["reut@example.com"]);
     expect(escalationRecipients(undefined)).toEqual([]);
   });
 });
 
 describe("escalateUnpaid", () => {
   beforeEach(() => {
-    vi.stubEnv("DEBT_REMINDER_REPLY_TO", "reut@example.com");
+    vi.stubEnv("DEBT_REMINDER_REPLY_TO", "suppliers@example.com");
+    vi.stubEnv("DEBT_ESCALATION_TO", "reut@example.com");
     vi.mocked(countRemindersByDebt).mockResolvedValue(sent(5));
     vi.mocked(listEscalatedDebtKeys).mockResolvedValue(new Set());
     vi.mocked(sendDirectEmail).mockResolvedValue({ success: true } as Awaited<ReturnType<typeof sendDirectEmail>>);
@@ -90,7 +91,7 @@ describe("escalateUnpaid", () => {
     vi.mocked(sendDirectEmail).mockResolvedValue({ success: false, error: "x" } as Awaited<ReturnType<typeof sendDirectEmail>>);
     expect(await escalateUnpaid([plan()], today)).toEqual([]);
     vi.mocked(sendDirectEmail).mockClear();
-    vi.stubEnv("DEBT_REMINDER_REPLY_TO", "");
+    vi.stubEnv("DEBT_ESCALATION_TO", "");
     expect(await escalateUnpaid([plan()], today)).toEqual([]);
     expect(sendDirectEmail).not.toHaveBeenCalled();
   });
