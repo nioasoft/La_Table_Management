@@ -1810,7 +1810,15 @@ export async function approveSessionFile(
       fileApprovedBy: approvedBy,
       updatedAt: new Date(),
     })
-    .where(eq(reconciliationSession.id, sessionId))
+    // The page hides the button while rows are open; this also covers a row that
+    // was reopened (undo approval) after the page loaded.
+    .where(
+      and(
+        eq(reconciliationSession.id, sessionId),
+        eq(reconciliationSession.needsReviewCount, 0),
+        eq(reconciliationSession.toReviewQueueCount, 0)
+      )
+    )
     .returning();
 
   return updated || null;
@@ -1940,8 +1948,12 @@ export async function getReconciliationHistory(filters?: {
 /**
  * Recalculate session statistics after comparison updates
  */
-export async function recalculateSessionStats(sessionId: string): Promise<void> {
-  const statRows = await database
+export async function recalculateSessionStats(
+  sessionId: string,
+  /** Pass the open transaction when the caller holds a lock on the session row. */
+  db: Pick<typeof database, "select" | "update"> = database
+): Promise<void> {
+  const statRows = await db
     .select({
       status: reconciliationComparison.status,
       count: sql<number>`count(*)::int`,
@@ -1976,7 +1988,7 @@ export async function recalculateSessionStats(sessionId: string): Promise<void> 
     sessionStatus = "completed";
   }
 
-  await database
+  await db
     .update(reconciliationSession)
     .set({
       totalFranchisees,

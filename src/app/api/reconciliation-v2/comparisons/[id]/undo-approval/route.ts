@@ -14,7 +14,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (isAuthError(authResult)) return authResult;
 
     const { id } = await params;
-    const comparison = await undoManualApproval(id);
+    const comparison = await undoManualApproval(id, authResult.user);
     if (!comparison) {
       return NextResponse.json(
         { error: "אי אפשר לבטל את האישור. ייתכן שהקובץ כבר אושר או שהסשן הוחלף, רעננו את הדף" },

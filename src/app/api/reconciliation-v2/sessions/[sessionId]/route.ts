@@ -106,6 +106,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       result = await rejectSessionFile(sessionId, user.id, reason);
     }
 
+    if (!result && action === "approve") {
+      return NextResponse.json(
+        { error: "אי אפשר לאשר את הקובץ, יש שורות שמחכות לבדיקה. רעננו את הדף" },
+        { status: 409 }
+      );
+    }
+
     if (!result) {
       return NextResponse.json(
         { error: "שגיאה בעדכון סשן" },
