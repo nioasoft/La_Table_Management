@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Scale, ArrowLeft, Loader2, ExternalLink, Trash2, AlertTriangle, FileQuestion } from "lucide-react";
+import { Scale, ArrowLeft, Loader2, ExternalLink, Trash2, AlertTriangle, FileQuestion, Search } from "lucide-react";
 import {
   useReconciliationSessions,
   useDeleteReconciliationSession,
@@ -36,6 +36,7 @@ import { toast } from "sonner";
 import { ReportPeriodSelector } from "@/components/reports/report-period-selector";
 import { getPeriodByKey } from "@/lib/settlement-periods";
 import { formatDateAsLocal, periodInRange } from "@/lib/date-utils";
+import { matchesSupplierSearch } from "@/lib/supplier-search";
 import type { SettlementPeriodType } from "@/db/schema";
 
 type SessionStatus = "in_progress" | "completed" | "file_approved" | "file_rejected";
@@ -97,6 +98,18 @@ export default function SessionsListPage() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
 
+  // Typed text lives in state so no letter is lost while the URL catches up.
+  // The native history call updates the URL without a server round trip per key.
+  const [search, setSearch] = useState(searchParams.get("q") ?? "");
+  const handleSearchChange = (value: string) => {
+    setSearch(value);
+    const params = new URLSearchParams(window.location.search);
+    if (value.trim()) params.set("q", value);
+    else params.delete("q");
+    const query = params.toString();
+    window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
+  };
+
   const [buildingKey, setBuildingKey] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -129,19 +142,23 @@ export default function SessionsListPage() {
 
   const visibleSessions = useMemo(
     () =>
-      (sessions ?? []).filter((s) =>
-        periodInRange(s.periodStartDate, s.periodEndDate, fromDate, toDate)
+      (sessions ?? []).filter(
+        (s) =>
+          periodInRange(s.periodStartDate, s.periodEndDate, fromDate, toDate) &&
+          matchesSupplierSearch(s, search)
       ),
-    [sessions, fromDate, toDate]
+    [sessions, fromDate, toDate, search]
   );
 
   // Undated files stay visible only with no period picked (see periodInRange).
   const visibleMissing = useMemo(
     () =>
-      (missing ?? []).filter((m) =>
-        periodInRange(m.periodStartDate, m.periodEndDate, fromDate, toDate)
+      (missing ?? []).filter(
+        (m) =>
+          periodInRange(m.periodStartDate, m.periodEndDate, fromDate, toDate) &&
+          matchesSupplierSearch(m, search)
       ),
-    [missing, fromDate, toDate]
+    [missing, fromDate, toDate, search]
   );
 
   const handleBuildSession = async (row: (typeof visibleMissing)[number]) => {
@@ -216,6 +233,18 @@ export default function SessionsListPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-4">
+        <div className="relative w-[220px]">
+          <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={search}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            placeholder="חיפוש ספק"
+            aria-label="חיפוש ספק"
+            className="h-9 ps-9"
+          />
+        </div>
+
         <Select
           value={statusFilter}
           onValueChange={(v) => setFilters({ status: v === "all" ? "" : v })}
@@ -292,7 +321,7 @@ export default function SessionsListPage() {
             </div>
           ) : visibleSessions.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
-              לא נמצאו סשנים
+              {search.trim() ? `לא נמצאו סשנים לספק "${search.trim()}"` : "לא נמצאו סשנים"}
             </div>
           ) : (
             <Table>
@@ -427,7 +456,9 @@ export default function SessionsListPage() {
             </div>
           ) : visibleMissing.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
-              אין פערים — לכל קובץ ספק יש סשן
+              {search.trim()
+                ? `אין קבצים ללא סשן לספק "${search.trim()}"`
+                : "אין פערים — לכל קובץ ספק יש סשן"}
             </div>
           ) : (
             <Table>
