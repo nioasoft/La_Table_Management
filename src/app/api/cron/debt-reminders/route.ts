@@ -11,6 +11,8 @@ import { runDebtReminders } from "@/lib/debt-aging/run";
  *    then +5, +4, +3, +2 days, then daily. Only companies with reminders
  *    switched on send; the rest are planned and logged only.
  *
+ * 3. Tells Reut about suppliers that got five reminders and still owe.
+ *
  * Query: dry=true plans without sending; source=manual marks a manual run.
  */
 export const maxDuration = 300;

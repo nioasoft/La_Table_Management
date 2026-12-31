@@ -3299,6 +3299,7 @@ export const he = {
       files: "קבצים",
       brandManagement: "ניהול מותגים",
       hashavshevet: "חשבשבת",
+      debtAging: "גיולי חובות",
     },
 
     // Sub-navigation items
@@ -3331,7 +3332,7 @@ export const he = {
       hashavshevetExport: "ייצוא לחשבשבת",
       hashavshevetSends: "שליחות לחשבשבת",
       hashavshevetSettings: "הגדרות חשבשבת",
-      debtAging: "גיול חובות ספקים",
+      debtAging: "גיול חובות עמלות רשת",
       pnl: "רווח והפסד",
       generalReports: "דוחות כלליים",
 

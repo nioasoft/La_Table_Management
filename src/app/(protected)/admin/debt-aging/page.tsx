@@ -33,7 +33,7 @@ export default function DebtAgingPage() {
 
   const data = overview.data;
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">{debtCopy.pageTitle}</h1>

@@ -44,6 +44,8 @@ export type PeriodStatusResponse = {
   };
   pendingApprovalDetails: Array<{
     sessionId: string;
+    /** `<start>_<end>`, the period segment of the session's page. */
+    periodKey: string;
     supplierId: string;
     supplierName: string;
   }>;
@@ -178,6 +180,8 @@ export async function GET(request: NextRequest) {
         .select({
           sessionId: reconciliationSession.id,
           supplierId: reconciliationSession.supplierId,
+          periodStartDate: reconciliationSession.periodStartDate,
+          periodEndDate: reconciliationSession.periodEndDate,
           supplierName: supplier.name,
         })
         .from(reconciliationSession)
@@ -289,6 +293,7 @@ export async function GET(request: NextRequest) {
 
     const pendingApprovalDetails = completedSessions.map((s) => ({
       sessionId: s.sessionId,
+      periodKey: `${s.periodStartDate}_${s.periodEndDate}`,
       supplierId: s.supplierId,
       supplierName: s.supplierName ?? "לא ידוע",
     }));
