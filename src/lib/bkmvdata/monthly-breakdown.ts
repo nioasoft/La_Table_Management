@@ -31,7 +31,7 @@ export function buildMonthlyBreakdown(
   const breakdown: Record<string, Map<string, { amount: number; count: number }>> = {};
 
   for (const tx of transactions) {
-    if (tx.side !== 'credit' || tx.amount === 0) {
+    if (tx.side !== 'credit' || tx.amount === 0 || tx.isCancelledPayment) {
       continue;
     }
 

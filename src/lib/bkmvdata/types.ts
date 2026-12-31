@@ -14,6 +14,8 @@ export interface BkmvTransaction {
   accountSort: string;
   rawLine: string;
   resolvedAccountKey: string;
+  /** A credit that only cancels a payment — not a purchase (see cancelled-payments.ts). */
+  isCancelledPayment?: boolean;
 }
 
 export interface BkmvAccount {
