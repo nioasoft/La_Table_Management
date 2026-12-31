@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "./StatusBadge";
 import { ComparisonNotes } from "./ComparisonNotes";
 import { cn } from "@/lib/utils";
-import { Check, AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
+import { Check, AlertTriangle, ExternalLink, RefreshCw, Undo2 } from "lucide-react";
 import { he } from "@/lib/translations/he";
 import type { ReconciliationComparisonWithDetails } from "@/types/reconciliation-v2";
 import { RECONCILIATION_THRESHOLD } from "@/types/reconciliation-v2";
@@ -14,6 +14,8 @@ interface ComparisonRowProps {
   onApprove?: (comparisonId: string) => void;
   onSendToReview?: (comparisonId: string) => void;
   onRefresh?: (comparisonId: string) => void;
+  /** Omit when the session can no longer change (archived, or its file was decided). */
+  onUndoApproval?: (comparisonId: string) => void;
   isUpdating?: boolean;
   isRefreshing?: boolean;
 }
@@ -34,6 +36,7 @@ export function ComparisonRow({
   onApprove,
   onSendToReview,
   onRefresh,
+  onUndoApproval,
   isUpdating,
   isRefreshing,
 }: ComparisonRowProps) {
@@ -143,6 +146,19 @@ export function ComparisonRow({
               <Check className="h-4 w-4" />
               {isZeroZero ? "ללא נתונים" : "מאושר"}
             </span>
+          )}
+          {comparison.status === "manually_approved" && onUndoApproval && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onUndoApproval(comparison.id)}
+              disabled={isUpdating}
+              className="h-8"
+              title={he.reconciliationV2.undoApprovalHint}
+            >
+              <Undo2 className="h-4 w-4 me-1" />
+              {he.reconciliationV2.undoApproval}
+            </Button>
           )}
           {inQueue && (
             <span className="text-sm text-blue-600">בתור בדיקה</span>

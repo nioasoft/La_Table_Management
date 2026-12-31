@@ -20,6 +20,7 @@ import {
   useReconciliationSessionWithComparisons,
   useReconciliationSuppliersWithFiles,
   useUpdateComparisonStatus,
+  useUndoApproval,
   useAddToReviewQueue,
   useApproveSessionFile,
   useRejectSessionFile,
@@ -33,6 +34,7 @@ import {
 const RECONCILIATION_THRESHOLD = 30;
 import { toast } from "sonner";
 import { format } from "date-fns";
+import { he as translations } from "@/lib/translations/he";
 import { he } from "date-fns/locale";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -136,6 +138,7 @@ export default function ReconciliationComparisonPage({ params }: PageProps) {
   }, [supplierId, periodKey, periodStartDate, periodEndDate, sessionIdFromUrl]);
 
   const updateStatus = useUpdateComparisonStatus();
+  const undoApproval = useUndoApproval();
   const addToQueue = useAddToReviewQueue();
   const approveFile = useApproveSessionFile();
   const rejectFile = useRejectSessionFile();
@@ -159,6 +162,16 @@ export default function ReconciliationComparisonPage({ params }: PageProps) {
       toast.success("השוואה אושרה");
     } catch (error) {
       toast.error("שגיאה באישור השוואה");
+    }
+  };
+
+  const handleUndoApproval = async (comparisonId: string) => {
+    if (!sessionId) return;
+    try {
+      await undoApproval.mutateAsync({ comparisonId, sessionId });
+      toast.success(translations.reconciliationV2.undoApprovalDone);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "שגיאה בביטול האישור");
     }
   };
 
@@ -291,6 +304,8 @@ export default function ReconciliationComparisonPage({ params }: PageProps) {
   const { session, comparisons } = sessionQuery.data;
   const canApproveFile = session.needsReviewCount === 0 && session.toReviewQueueCount === 0;
   const isArchived = !!session.archivedAt;
+  const canUndoApproval =
+    !isArchived && session.status !== "file_approved" && session.status !== "file_rejected";
   const isStale = !isArchived && !!session.staleAt;
 
   return (
@@ -469,7 +484,8 @@ export default function ReconciliationComparisonPage({ params }: PageProps) {
             onApprove={handleApprove}
             onSendToReview={handleSendToReview}
             onRefresh={isArchived ? undefined : handleRefreshComparison}
-            isUpdating={updateStatus.isPending || addToQueue.isPending}
+            onUndoApproval={canUndoApproval ? handleUndoApproval : undefined}
+            isUpdating={updateStatus.isPending || addToQueue.isPending || undoApproval.isPending}
             refreshingComparisonId={
               refreshComparison.isPending
                 ? (refreshComparison.variables as string | undefined) ?? null
