@@ -65,19 +65,11 @@ export async function GET(request: NextRequest) {
     // Get file requests if requested
     let fileRequests: FileRequestWithDetails[] = [];
     if (includeFileRequests) {
-      const allFileRequests = await getFileRequests({
+      fileRequests = await getFileRequests({
         entityType: "supplier",
         includeExpired: true,
+        periodKey: periodKey || undefined,
       });
-      // Filter by period key if provided (stored in metadata)
-      if (periodKey) {
-        fileRequests = allFileRequests.filter((fr) => {
-          const metadata = fr.metadata as { periodKey?: string } | null;
-          return metadata?.periodKey === periodKey;
-        });
-      } else {
-        fileRequests = allFileRequests;
-      }
     }
 
     // Group suppliers by frequency

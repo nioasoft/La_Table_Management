@@ -3,6 +3,7 @@ import { formatDateAsLocal } from "@/lib/date-utils";
 import {
   fileRequest,
   uploadLink,
+  uploadedFile,
   emailTemplate,
   emailLog,
   brand,
@@ -15,7 +16,7 @@ import {
   type UploadLink,
   type EmailTemplate,
 } from "@/db/schema";
-import { eq, and, desc, lt, lte, or, isNull, sql, inArray } from "drizzle-orm";
+import { eq, and, count, desc, lt, lte, or, isNull, sql, inArray } from "drizzle-orm";
 import { getPeriodByKey } from "@/lib/settlement-periods";
 import { supplierOwesPeriod } from "@/lib/supplier-activity";
 import { randomUUID } from "crypto";
@@ -69,6 +70,8 @@ export interface GetFileRequestsOptions {
   status?: FileRequestStatus;
   entityType?: string;
   entityId?: string;
+  /** Settlement period the request was sent for (metadata.periodKey) */
+  periodKey?: string;
   createdBy?: string;
   limit?: number;
   offset?: number;
@@ -93,7 +96,8 @@ export async function getFileRequestById(
 
   if (results.length === 0) return null;
 
-  return enrichFileRequest(results[0]);
+  const [request] = await enrichFileRequests(results);
+  return request;
 }
 
 /**
@@ -120,6 +124,13 @@ export async function getFileRequests(
 
   if (options?.entityId) {
     conditions.push(eq(fileRequest.entityId, options.entityId));
+  }
+
+  if (options?.periodKey) {
+    // jsonb equality, like ===: a number or a missing key never matches
+    conditions.push(
+      sql`${fileRequest.metadata}->'periodKey' = to_jsonb(${options.periodKey}::text)`
+    );
   }
 
   if (options?.createdBy) {
@@ -151,7 +162,7 @@ export async function getFileRequests(
   const results = await query;
 
   // Enrich with related data
-  return Promise.all(results.map(enrichFileRequest));
+  return enrichFileRequests(results);
 }
 
 /**
@@ -279,7 +290,8 @@ export async function createFileRequest(
     }
   }
 
-  return enrichFileRequest(newRequest);
+  const [created] = await enrichFileRequests([newRequest]);
+  return created;
 }
 
 /**
@@ -663,10 +675,21 @@ export async function getFileRequestStats(): Promise<{
   submissionRate: number;
   averageResponseDays: number | null;
 }> {
-  const allRequests = await getFileRequests({ includeExpired: true });
+  // Whole days from sent to submitted, rounded down per request
+  const responseDays = sql`floor(extract(epoch from ${fileRequest.submittedAt} - ${fileRequest.sentAt}) / 86400)`;
+  const rows = await database
+    .select({
+      status: fileRequest.status,
+      requests: count(),
+      // Requests with both dates: a missing one makes the difference null
+      answered: sql<number>`count(${responseDays})`.mapWith(Number),
+      responseDays: sql<number>`coalesce(sum(${responseDays}), 0)`.mapWith(Number),
+    })
+    .from(fileRequest)
+    .groupBy(fileRequest.status);
 
   const stats = {
-    total: allRequests.length,
+    total: 0,
     byStatus: {
       pending: 0,
       sent: 0,
@@ -679,21 +702,9 @@ export async function getFileRequestStats(): Promise<{
     averageResponseDays: null as number | null,
   };
 
-  let totalResponseDays = 0;
-  let submittedCount = 0;
-
-  for (const request of allRequests) {
-    stats.byStatus[request.status]++;
-
-    if (request.status === "submitted" && request.sentAt && request.submittedAt) {
-      const sentDate = new Date(request.sentAt);
-      const submittedDate = new Date(request.submittedAt);
-      const days = Math.floor(
-        (submittedDate.getTime() - sentDate.getTime()) / (1000 * 60 * 60 * 24)
-      );
-      totalResponseDays += days;
-      submittedCount++;
-    }
+  for (const row of rows) {
+    stats.total += row.requests;
+    stats.byStatus[row.status] = row.requests;
   }
 
   // Calculate submission rate (submitted / (sent + submitted))
@@ -703,8 +714,9 @@ export async function getFileRequestStats(): Promise<{
   }
 
   // Calculate average response days
-  if (submittedCount > 0) {
-    stats.averageResponseDays = totalResponseDays / submittedCount;
+  const submitted = rows.find((row) => row.status === "submitted");
+  if (submitted && submitted.answered > 0) {
+    stats.averageResponseDays = submitted.responseDays / submitted.answered;
   }
 
   return stats;
@@ -715,82 +727,75 @@ export async function getFileRequestStats(): Promise<{
 // ============================================================================
 
 /**
- * Enrich a file request with related data
+ * Enrich file requests with related data, one query per related table.
+ * Keeps the order of the given requests.
  */
-async function enrichFileRequest(
-  request: FileRequest
-): Promise<FileRequestWithDetails> {
-  let entityName: string | null = null;
-  let uploadLinkData: UploadLink | null = null;
-  let emailTemplateData: EmailTemplate | null = null;
-  let uploadUrl: string | null = null;
-  let filesUploaded = 0;
+async function enrichFileRequests(
+  requests: FileRequest[]
+): Promise<FileRequestWithDetails[]> {
+  const entityIds = (entityType: string) =>
+    uniqueIds(requests.map((r) => (r.entityType === entityType ? r.entityId : null)));
+  const brandIds = entityIds("brand");
+  const supplierIds = entityIds("supplier");
+  const franchiseeIds = entityIds("franchisee");
+  const linkIds = uniqueIds(requests.map((r) => r.uploadLinkId));
+  const templateIds = uniqueIds(requests.map((r) => r.emailTemplateId));
 
-  // Get entity name
-  if (request.entityType === "brand") {
-    const result = await database
-      .select({ name: brand.nameHe })
-      .from(brand)
-      .where(eq(brand.id, request.entityId))
-      .limit(1);
-    entityName = result[0]?.name || null;
-  } else if (request.entityType === "supplier") {
-    const result = await database
-      .select({ name: supplier.name })
-      .from(supplier)
-      .where(eq(supplier.id, request.entityId))
-      .limit(1);
-    entityName = result[0]?.name || null;
-  } else if (request.entityType === "franchisee") {
-    const result = await database
-      .select({ name: franchisee.name })
-      .from(franchisee)
-      .where(eq(franchisee.id, request.entityId))
-      .limit(1);
-    entityName = result[0]?.name || null;
-  }
+  const [brands, suppliers, franchisees, links, fileCounts, templates] = await Promise.all([
+    brandIds.length > 0
+      ? database.select({ id: brand.id, name: brand.nameHe }).from(brand).where(inArray(brand.id, brandIds))
+      : [],
+    supplierIds.length > 0
+      ? database.select({ id: supplier.id, name: supplier.name }).from(supplier).where(inArray(supplier.id, supplierIds))
+      : [],
+    franchiseeIds.length > 0
+      ? database.select({ id: franchisee.id, name: franchisee.name }).from(franchisee).where(inArray(franchisee.id, franchiseeIds))
+      : [],
+    linkIds.length > 0
+      ? database.select().from(uploadLink).where(inArray(uploadLink.id, linkIds))
+      : [],
+    linkIds.length > 0
+      ? database
+          .select({ linkId: uploadedFile.uploadLinkId, files: count() })
+          .from(uploadedFile)
+          .where(inArray(uploadedFile.uploadLinkId, linkIds))
+          .groupBy(uploadedFile.uploadLinkId)
+      : [],
+    templateIds.length > 0
+      ? database.select().from(emailTemplate).where(inArray(emailTemplate.id, templateIds))
+      : [],
+  ]);
 
-  // Get upload link data
-  if (request.uploadLinkId) {
-    const linkResult = await database
-      .select()
-      .from(uploadLink)
-      .where(eq(uploadLink.id, request.uploadLinkId))
-      .limit(1);
-    uploadLinkData = (linkResult[0] as UploadLink) || null;
+  const toNames = (rows: { id: string; name: string }[]) =>
+    new Map(rows.map((row) => [row.id, row.name]));
+  const entityNames = new Map([
+    ["brand", toNames(brands)],
+    ["supplier", toNames(suppliers)],
+    ["franchisee", toNames(franchisees)],
+  ]);
+  const linksById = new Map(links.map((link) => [link.id, link as UploadLink]));
+  const filesByLink = new Map(fileCounts.map((row) => [row.linkId, row.files]));
+  const templatesById = new Map(templates.map((template) => [template.id, template as EmailTemplate]));
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.VERCEL_URL || "http://localhost:3000";
 
-    if (uploadLinkData) {
-      const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.VERCEL_URL || "http://localhost:3000";
-      uploadUrl = `${baseUrl}/upload/${uploadLinkData.token}`;
+  return requests.map((request) => {
+    const link = request.uploadLinkId ? linksById.get(request.uploadLinkId) ?? null : null;
+    const template = request.emailTemplateId
+      ? templatesById.get(request.emailTemplateId) ?? null
+      : null;
+    return {
+      ...request,
+      entityName: entityNames.get(request.entityType)?.get(request.entityId) || null,
+      uploadLink: link,
+      emailTemplate: template,
+      uploadUrl: link ? `${baseUrl}/upload/${link.token}` : null,
+      filesUploaded: link ? filesByLink.get(link.id) ?? 0 : 0,
+    };
+  });
+}
 
-      // Count uploaded files
-      const { uploadedFile } = await import("@/db/schema");
-      const filesResult = await database
-        .select()
-        .from(uploadedFile)
-        .where(eq(uploadedFile.uploadLinkId, uploadLinkData.id));
-      filesUploaded = filesResult.length;
-    }
-  }
-
-  // Get email template data
-  if (request.emailTemplateId) {
-    const templateResult = await database
-      .select()
-      .from(emailTemplate)
-      .where(eq(emailTemplate.id, request.emailTemplateId))
-      .limit(1);
-    emailTemplateData = (templateResult[0] as EmailTemplate) || null;
-  }
-
-  return {
-    ...request,
-    entityName,
-    uploadLink: uploadLinkData,
-    emailTemplate: emailTemplateData,
-    uploadUrl,
-    filesUploaded,
-  };
+function uniqueIds(ids: (string | null)[]): string[] {
+  return [...new Set(ids.filter((id): id is string => !!id))];
 }
 
 /**
