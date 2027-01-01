@@ -43,7 +43,8 @@ export function reminderGreeting(name: string | null): string {
 const OFFICE_MAILBOX = "office@latable.co.il";
 const emailSchema = z.email();
 
-function validAddresses(configured: string | undefined): string[] {
+/** The valid addresses of a comma-separated list. */
+export function validAddresses(configured: string | undefined): string[] {
   return (configured ?? "")
     .split(",")
     .map((a) => a.trim())

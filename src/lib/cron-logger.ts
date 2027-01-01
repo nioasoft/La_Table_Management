@@ -16,7 +16,10 @@ export type CronJobName =
   | "build-reconciliation-sessions"
   | "retry-ezcount-links"
   | "debt-reminders"
-  | "debt-aging-sync";
+  | "debt-aging-sync"
+  | "aging-customers"
+  | "aging-suppliers"
+  | "aging-intercompany";
 
 export type CronTriggerType = "cron" | "manual";
 

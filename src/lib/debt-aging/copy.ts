@@ -2,7 +2,7 @@ import type { PlanStatus } from "./reminders";
 
 /** Every Hebrew string of the debt-aging feature (screen, sync errors, email subject). */
 export const debtCopy = {
-  pageTitle: "גיול חובות עמלות רשת",
+  pageTitle: "גיול חובות עמלות רשת (102)",
   pageSubtitle:
     "עמלות שספקים עוד לא שילמו, לפי דוח הגיול בחשבשבת. שוטף+30 מהחשבונית הפתוחה הוותיקה, או יום התשלום הקבוע של הספק אם הוגדר בכרטיס.",
   paymentDay: (day: number) => `משלם ב-${day} לחודש`,

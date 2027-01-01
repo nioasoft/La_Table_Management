@@ -283,6 +283,7 @@ export async function sendEmailWithTemplateData(
  */
 export async function sendDirectEmail(options: {
   to: string;
+  cc?: string[];
   subject: string;
   html: string;
   text: string;
@@ -292,7 +293,7 @@ export async function sendDirectEmail(options: {
   /** Defaults to the office mailbox. */
   replyTo?: string | string[];
 }): Promise<SendEmailResult> {
-  const { to, subject, html, text, entityType, entityId, metadata, replyTo } = options;
+  const { to, cc, subject, html, text, entityType, entityId, metadata, replyTo } = options;
   const fromEmail = EMAIL_DEFAULTS.fromEmail;
   const fromName = EMAIL_DEFAULTS.fromName;
 
@@ -319,6 +320,7 @@ export async function sendDirectEmail(options: {
       const result = await resend.emails.send({
         from: `${fromName} <${fromEmail}>`,
         to,
+        ...(cc && cc.length > 0 ? { cc } : {}),
         subject,
         html,
         text,
