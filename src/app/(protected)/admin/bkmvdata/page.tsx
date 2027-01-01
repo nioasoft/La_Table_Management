@@ -79,26 +79,33 @@ import {
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Supplier, Franchisee } from "@/db/schema";
+// Imported per file, not through "@/lib/bkmvdata-parser": the barrel pulls in the
+// Hebrew decoding tables, which this page loads only when a file is processed.
+import { formatAmount } from "@/lib/bkmvdata/formatters";
+import { getSupplierSummaryForPeriod } from "@/lib/bkmvdata/filters";
 import {
-  parseBkmvData,
-  formatAmount,
-  getSupplierSummaryForPeriod,
-  filterSuppliersByClassification,
   buildAllAccountsSummary,
+  mergeRevenueSummaryIntoAllAccounts,
+} from "@/lib/bkmvdata/summaries";
+import {
   classifyAccounts,
+  filterSuppliersByClassification,
   getCategoryCounts,
   mergeRevenueSummaryIntoClassified,
-  mergeRevenueSummaryIntoAllAccounts,
+} from "@/lib/bkmvdata/classification";
+import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
   CATEGORY_TAB_ORDER,
   CATEGORY_TAB_LABELS,
-  type BkmvParseResult,
-  type BkmvTransaction,
-  type AccountCategory,
-  type CategoryTab,
-  type ClassifiedAccount,
-} from "@/lib/bkmvdata-parser";
+} from "@/lib/bkmvdata/constants";
+import type {
+  BkmvParseResult,
+  BkmvTransaction,
+  AccountCategory,
+  CategoryTab,
+  ClassifiedAccount,
+} from "@/lib/bkmvdata/types";
 import {
   matchBkmvSuppliers,
   type BkmvSupplierMatchingResult,
@@ -704,6 +711,13 @@ export default function BkmvDataPage() {
 
     try {
       const buffer = await selectedFile.arrayBuffer();
+      // Loaded on demand: the Hebrew decoding tables are a third of this page's code
+      const { parseBkmvData } = await import("@/lib/bkmvdata/router").catch(
+        (err: unknown) => {
+          console.error("Failed to load the BKMV parser:", err);
+          throw new Error("טעינת רכיב קריאת הקובץ נכשלה. יש לרענן את הדף ולנסות שוב.");
+        }
+      );
       const result = parseBkmvData(Buffer.from(buffer));
       setParseResult(result);
 

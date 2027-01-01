@@ -4,8 +4,8 @@ import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FranchiseeCombobox } from "@/components/franchisee-combobox";
 import { useBkmvYears, useBkmvYearData } from "@/queries/bkmv-year";
-import { formatAmount } from "@/lib/bkmvdata-parser";
-import type { MonthlyBreakdown, MonthlyBreakdownEntry } from "@/lib/bkmvdata-parser";
+import { formatAmount } from "@/lib/bkmvdata/formatters";
+import type { MonthlyBreakdown, MonthlyBreakdownEntry } from "@/lib/bkmvdata/types";
 import type { Franchisee } from "@/db/schema";
 import { Badge } from "@/components/ui/badge";
 import {

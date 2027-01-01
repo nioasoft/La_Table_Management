@@ -14,7 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Coins, Check, ChevronDown, ChevronUp, Loader2, EyeOff } from "lucide-react";
-import { formatAmount } from "@/lib/bkmvdata-parser";
+import { formatAmount } from "@/lib/bkmvdata/formatters";
 
 /**
  * Revenue account info from BKMVDATA parsing

@@ -48,7 +48,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { formatAmount } from "@/lib/bkmvdata-parser";
+import { formatAmount } from "@/lib/bkmvdata/formatters";
 
 interface ReviewFile {
   id: string;

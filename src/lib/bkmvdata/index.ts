@@ -37,11 +37,13 @@ export { parseBkmvData } from './router';
 // Encoding
 export { decodeBuffer } from './encoding';
 
+// File detection
+export { isBkmvDataFile } from './detect';
+
 // Filters
 export {
   filterTransactionsByPeriod,
   getUniqueSupplierNames,
-  isBkmvDataFile,
   extractDateRange,
   getUniqueReferences,
   filterSuppliersByReference,

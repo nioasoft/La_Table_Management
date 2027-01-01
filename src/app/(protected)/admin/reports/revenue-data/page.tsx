@@ -43,7 +43,7 @@ import {
   Calendar,
   Building2,
 } from "lucide-react";
-import { formatAmount } from "@/lib/bkmvdata-parser";
+import { formatAmount } from "@/lib/bkmvdata/formatters";
 
 interface RevenueDataItem {
   franchiseeId: string;
