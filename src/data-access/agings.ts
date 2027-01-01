@@ -207,7 +207,7 @@ export interface ReportSettings {
   sendingEnabled: boolean;
   reportTo: string | null;
   reportCc: string | null;
-  weekday: number;
+  monthDay: number;
   supplierRule: SupplierRule;
   supplierPaymentDay: number;
 }
@@ -215,8 +215,8 @@ export interface ReportSettings {
 export async function getReportSettings(kind: AgingReportKind): Promise<ReportSettings> {
   const [row] = await database.select().from(agingReportSetting).where(eq(agingReportSetting.kind, kind)).limit(1);
   if (!row) throw new Error(`aging_report_setting has no row for ${kind}`);
-  const { sendingEnabled, reportTo, reportCc, weekday, supplierRule, supplierPaymentDay } = row;
-  return { sendingEnabled, reportTo, reportCc, weekday, supplierRule, supplierPaymentDay };
+  const { sendingEnabled, reportTo, reportCc, monthDay, supplierRule, supplierPaymentDay } = row;
+  return { sendingEnabled, reportTo, reportCc, monthDay, supplierRule, supplierPaymentDay };
 }
 
 export async function updateReportSettings(

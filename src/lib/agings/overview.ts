@@ -61,17 +61,19 @@ function withTotals(companies: readonly AgingCompany[], rows: readonly AgingBala
 }
 
 /**
- * Who gets a report. Nothing saved yet = Reut (DEBT_ESCALATION_TO): she is the
- * intercompany addressee and gets a copy of the bookkeepers' report. An empty
- * saved list means nobody.
+ * Who gets a report. Nothing saved yet = the intercompany alert goes to
+ * INTERCOMPANY_REPORT_TO (or to Reut while that is not set), and Reut
+ * (DEBT_ESCALATION_TO) gets a copy of the suppliers' report. An empty saved
+ * list means nobody.
  */
 export function effectiveSettings(kind: AgingReportKind, saved: ReportSettings): EffectiveReportSettings {
   const { reportTo, reportCc, ...rest } = saved;
   const reut = validAddresses(process.env.DEBT_ESCALATION_TO);
+  const intercompany = validAddresses(process.env.INTERCOMPANY_REPORT_TO);
   const list = (value: string | null, fallback: string[]) => (value === null ? fallback : [...new Set(validAddresses(value))]);
   return {
     ...rest,
-    to: list(reportTo, kind === "intercompany" ? reut : []),
+    to: list(reportTo, kind === "intercompany" ? (intercompany.length > 0 ? intercompany : reut) : []),
     cc: list(reportCc, kind === "suppliers" ? reut : []),
   };
 }
@@ -102,6 +104,12 @@ export async function loadCustomers(today: string, isWorkday: IsWorkday): Promis
   };
 }
 
+/** An address typed on a company's card wins; the rest go to SUPPLIER_REPORT_TO. Not in code: the repo is public. */
+export function withReportEmail<T extends AgingCompany>(companies: readonly T[]): T[] {
+  const fallback = validAddresses(process.env.SUPPLIER_REPORT_TO)[0] ?? null;
+  return companies.map((c) => ({ ...c, reportEmail: c.reportEmail ?? fallback }));
+}
+
 export async function loadSuppliers(today: string): Promise<SuppliersOverview> {
   const [companies, balances, saved] = await Promise.all([
     listAgingCompanies("suppliers"),
@@ -112,7 +120,7 @@ export async function loadSuppliers(today: string): Promise<SuppliersOverview> {
   return {
     today,
     cutoff,
-    companies: withTotals(companies, balances, (n) => Math.max(0, -n)),
+    companies: withReportEmail(withTotals(companies, balances, (n) => Math.max(0, -n))),
     rows: classifySuppliers(balances, cutoff),
     settings: effectiveSettings("suppliers", saved),
   };

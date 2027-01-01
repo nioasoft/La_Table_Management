@@ -112,12 +112,13 @@ describe("intercompany", () => {
   const only = (accounts: MappedAccount[], synced = all) => buildPairs(accounts, companies, synced, today)[0];
 
   it("is fine when the two books mirror each other and the balance is recent", () => {
-    expect(only([acc("a", "b", 700), acc("b", "a", -700)])).toMatchObject({ status: "ok", difference: 0, daysOpen: 11 });
+    expect(only([acc("a", "b", 700), acc("b", "a", -700)])).toMatchObject({ status: "ok", difference: 0, daysOpen: 0 });
   });
 
-  it("reports a matching balance only after 35 days", () => {
-    expect(only([acc("a", "b", 700, "2026-11-26"), acc("b", "a", -700)]).status).toBe("ok");
-    expect(only([acc("a", "b", 700, "2026-11-25"), acc("b", "a", -700)]).status).toBe("overdue");
+  it("reports a matching balance only 35 days after the end of the invoice's month", () => {
+    const november = [acc("a", "b", 700, "2026-11-03"), acc("b", "a", -700)];
+    expect(buildPairs(november, companies, all, "2027-01-04")[0]).toMatchObject({ status: "ok", daysOpen: 35 });
+    expect(buildPairs(november, companies, all, "2027-01-05")[0]).toMatchObject({ status: "overdue", daysOpen: 36 });
   });
 
   it("always reports a difference, also when the other side has no balance at all", () => {
@@ -203,7 +204,7 @@ describe("customers", () => {
     expect(plan({ ...party, lines: [{ ...party.lines[0], openAmount: 9 }] })).toBeNull();
   });
 
-  it("spaces an old debt's emails by 5, 4, 3 and 2 workdays instead of writing every day", () => {
+  it("writes every 3 days, and moves a day without sending to the next workday", () => {
     const days: string[] = [];
     let history = none;
     for (let d = 1; d <= 31; d++) {
@@ -213,12 +214,12 @@ describe("customers", () => {
       days.push(day);
       history = { lastSent: new Map([["client:c1", day]]), sentByDebt: new Map([["client:c1|2026-09-10", days.length]]) };
     }
-    expect(days).toEqual(["2026-12-01", "2026-12-08", "2026-12-14", "2026-12-17", "2026-12-21"]);
+    expect(days).toEqual(["2026-12-01", "2026-12-06", "2026-12-09", "2026-12-13", "2026-12-16"]);
   });
 
-  it("leaves a week between the last email on a paid invoice and the first on the next one", () => {
+  it("keeps the same gap between the last email on a paid invoice and the first on the next one", () => {
     const paidOne: ReminderHistory = { lastSent: new Map([["client:c1", "2026-12-30"]]), sentByDebt: new Map([["client:c1|2026-08-01", 2]]) };
-    expect(plan(party, paidOne)).toMatchObject({ status: "already_sent", nextDate: "2027-01-06", remindersSent: 0 });
+    expect(plan(party, paidOne)).toMatchObject({ status: "already_sent", nextDate: "2027-01-03", remindersSent: 0 });
   });
 
   it("stops after five emails and hands the customer to Reut once, the next day", () => {
@@ -236,13 +237,23 @@ describe("customers", () => {
   });
 });
 
-describe("weekly report day", () => {
-  it("goes out once a week, and catches up after a day that did not work", () => {
-    // 2026-12-27 is a Sunday.
-    expect(isReportDue("2026-12-27", 0, null, weekday)).toBe(true);
-    expect(isReportDue("2026-12-27", 0, "2026-12-20", weekday)).toBe(true);
-    expect(isReportDue("2026-12-28", 0, "2026-12-27", weekday)).toBe(false);
-    expect(isReportDue("2026-12-28", 0, "2026-12-20", weekday)).toBe(true);
-    expect(isReportDue("2026-12-26", 0, null, weekday)).toBe(false);
+describe("monthly report day", () => {
+  it("goes out once a month, on its day or on the next workday", () => {
+    // 2026-12-17 is a Thursday, 2027-01-17 a Sunday and 2027-04-17 a Saturday.
+    expect(isReportDue("2026-12-16", 17, "2026-11-17", weekday)).toBe(false);
+    expect(isReportDue("2026-12-17", 17, "2026-11-17", weekday)).toBe(true);
+    expect(isReportDue("2026-12-20", 17, "2026-12-17", weekday)).toBe(false);
+    expect(isReportDue("2026-12-20", 17, "2026-11-17", weekday)).toBe(true);
+    expect(isReportDue("2027-04-17", 17, "2027-03-17", weekday)).toBe(false);
+    expect(isReportDue("2027-04-18", 17, "2027-03-17", weekday)).toBe(true);
+  });
+
+  it("does not send last month's report when it is switched on early in a month", () => {
+    expect(isReportDue("2027-01-05", 17, null, weekday)).toBe(false);
+    expect(isReportDue("2027-01-17", 17, null, weekday)).toBe(true);
+  });
+
+  it("still catches a day late in the month that rolled into the next one", () => {
+    expect(isReportDue("2027-03-01", 28, "2027-01-28", weekday)).toBe(true);
   });
 });

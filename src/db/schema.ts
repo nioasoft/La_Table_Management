@@ -4645,15 +4645,15 @@ export const agingReportSetting = pgTable(
     reportTo: text("report_to"),
     reportCc: text("report_cc"),
     /** 0 = Sunday … 4 = Thursday. */
-    weekday: integer("weekday").default(0).notNull(),
-    supplierRule: text("supplier_rule").$type<SupplierRule>().default("after_payment_day").notNull(),
+    monthDay: integer("month_day").default(20).notNull(),
+    supplierRule: text("supplier_rule").$type<SupplierRule>().default("previous_month").notNull(),
     supplierPaymentDay: integer("supplier_payment_day").default(5).notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
   },
   (table) => [
     check("aging_report_setting_kind_check", sql`${table.kind} IN ('suppliers', 'intercompany')`),
-    check("aging_report_setting_weekday_check", sql`${table.weekday} BETWEEN 0 AND 4`),
+    check("aging_report_setting_month_day_check", sql`${table.monthDay} BETWEEN 1 AND 28`),
     check("aging_report_setting_rule_check", sql`${table.supplierRule} IN ('after_payment_day', 'previous_month')`),
     check("aging_report_setting_day_check", sql`${table.supplierPaymentDay} BETWEEN 1 AND 28`),
   ],

@@ -15,7 +15,7 @@ import { agingCopy } from "@/lib/agings/copy";
 import { formatIsraeliDate, shortCompanyName } from "@/lib/debt-aging/copy";
 import { useAging } from "@/queries/agings";
 
-/** Supplier balances (sort code 200) that need the bookkeeper, and the weekly report about them. */
+/** Supplier balances (sort code 200) that need the bookkeeper, and the monthly report about them. */
 export default function SupplierAgingPage() {
   const { isAuthorized, isPending, isSuperUser } = useAdminAuth();
   const query = useAging("suppliers", isAuthorized);

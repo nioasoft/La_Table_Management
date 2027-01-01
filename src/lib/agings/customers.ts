@@ -9,12 +9,12 @@ import { MIN_AMOUNT, round2, type AgingBalance } from "./types";
  */
 export const MAX_CUSTOMER_REMINDERS = 5;
 /**
- * Business days between one email and the next: Reut's spacing for the
- * commission suppliers. Counted from the email before and not from the due
- * date, so a debt that is already old when the switch goes on gets five emails
- * over three weeks and not five in a row.
+ * Reut, 2027-01-01: write again every 3 days. Read as calendar days, and a day
+ * without sending moves to the next workday. Counted from the email before and
+ * not from the due date, so a debt that is already old when the switch goes on
+ * does not get five emails in a row.
  */
-const GAPS = [5, 4, 3, 2] as const;
+const DAYS_BETWEEN_REMINDERS = 3;
 
 export interface ClientCard {
   id: string;
@@ -180,26 +180,20 @@ function sendStatus(party: CustomerParty, basis: readonly CustomerLine[], today:
   return basis.some((l) => l.sendingEnabled) ? "send" : "dry_run";
 }
 
-function workdaysAfter(day: string, count: number, isWorkday: IsWorkday): string {
+function workdayOnOrAfter(day: string, isWorkday: IsWorkday): string {
   let current = day;
-  for (let left = count; left > 0; ) {
-    current = addDays(current, 1);
-    if (isWorkday(current)) left--;
-  }
+  while (!isWorkday(current)) current = addDays(current, 1);
   return current;
 }
-
-const workdayOnOrAfter = (day: string, isWorkday: IsWorkday): string =>
-  isWorkday(day) ? day : workdaysAfter(day, 1, isWorkday);
 
 /**
  * The day of the next email. Another debt's email counts too: a customer that
  * paid its oldest invoice yesterday is not written to about the next one today.
  */
-function nextReminderDay(startDate: string, sent: number, lastSentOn: string | null, isWorkday: IsWorkday): string {
+function nextReminderDay(startDate: string, lastSentOn: string | null, isWorkday: IsWorkday): string {
   const first = workdayOnOrAfter(startDate, isWorkday);
   if (lastSentOn === null) return first;
-  const spaced = workdaysAfter(lastSentOn, GAPS[Math.max(0, sent - 1)], isWorkday);
+  const spaced = workdayOnOrAfter(addDays(lastSentOn, DAYS_BETWEEN_REMINDERS), isWorkday);
   return spaced > first ? spaced : first;
 }
 
@@ -235,7 +229,7 @@ export function planCustomer(
   if (remindersSent >= MAX_CUSTOMER_REMINDERS) return { ...base, status: "handed_over", nextDate: null };
 
   const startDate = firstCustomerReminder(oldestOpenDate, party.termsDays);
-  const nextDate = nextReminderDay(startDate, remindersSent, lastSentOn, isWorkday);
+  const nextDate = nextReminderDay(startDate, lastSentOn, isWorkday);
   if (today < startDate) return { ...base, status: "not_due", nextDate };
   if (today < nextDate) return { ...base, status: lastSentOn ? "already_sent" : "not_workday", nextDate };
   if (!isWorkday(today)) return { ...base, status: "not_workday", nextDate: workdayOnOrAfter(today, isWorkday) };

@@ -1,15 +1,16 @@
 import { daysBetween } from "@/lib/debt-aging/schedule";
 
+import { monthEnd } from "./payment-terms";
 import { round2, type AgingBalance, type AgingCompany } from "./types";
 
-/** Reut, 2026-12-31: a matching balance is fine for 35 days; after that it should have been paid. */
+/** Reut: a matching balance is fine for 35 days from the end of the invoice's month (2027-01-01); after that it should have been paid. */
 export const MAX_DAYS_OPEN = 35;
 /** Differences below a shekel are rounding. */
 const TOLERANCE = 1;
 
 /**
  * mismatch   — the two books disagree. Always reported.
- * overdue    — they agree, and the balance is open for more than 35 days.
+ * overdue    — they agree, and more than 35 days passed since the end of the oldest month in it.
  * ok         — they agree and it is recent.
  * unverified — one of the two companies was not pulled today, so there is nothing to compare.
  */
@@ -29,7 +30,7 @@ export interface CompanyPair {
   key: string;
   sides: [PairSide, PairSide];
   difference: number;
-  /** Days since the oldest open movement on either side. */
+  /** Days since the end of the month of the oldest open movement on either side; 0 while that month still runs. */
   daysOpen: number;
   status: PairStatus;
 }
@@ -101,7 +102,7 @@ export function buildPairs(
     const settled = sides.every((s) => Math.abs(s.balance) < TOLERANCE);
     if (settled) return [];
     const oldest = sides.map((s) => s.oldestOpenDate).filter((d): d is string => d !== null).sort()[0];
-    const daysOpen = oldest ? daysBetween(oldest, today) : 0;
+    const daysOpen = oldest ? Math.max(0, daysBetween(monthEnd(oldest, 0), today)) : 0;
     return [{ key, sides, difference, daysOpen, status: pairStatus(sides, difference, daysOpen) }];
   });
   const size = (p: CompanyPair) => Math.max(...p.sides.map((s) => Math.abs(s.balance)));

@@ -67,18 +67,18 @@ CREATE TABLE IF NOT EXISTS "aging_report_setting" (
     "sending_enabled" boolean DEFAULT false NOT NULL,
     "report_to" text,
     "report_cc" text,
-    "weekday" integer DEFAULT 0 NOT NULL,
-    "supplier_rule" text DEFAULT 'after_payment_day' NOT NULL,
+    "month_day" integer DEFAULT 20 NOT NULL,
+    "supplier_rule" text DEFAULT 'previous_month' NOT NULL,
     "supplier_payment_day" integer DEFAULT 5 NOT NULL,
     "updated_at" timestamp DEFAULT now() NOT NULL,
     "updated_by" text REFERENCES "user"("id") ON DELETE SET NULL,
     CONSTRAINT "aging_report_setting_kind_check" CHECK ("kind" IN ('suppliers', 'intercompany')),
-    CONSTRAINT "aging_report_setting_weekday_check" CHECK ("weekday" BETWEEN 0 AND 4),
+    CONSTRAINT "aging_report_setting_month_day_check" CHECK ("month_day" BETWEEN 1 AND 28),
     CONSTRAINT "aging_report_setting_rule_check" CHECK ("supplier_rule" IN ('after_payment_day', 'previous_month')),
     CONSTRAINT "aging_report_setting_day_check" CHECK ("supplier_payment_day" BETWEEN 1 AND 28)
 );
 --> statement-breakpoint
-INSERT INTO "aging_report_setting" ("kind") VALUES ('suppliers'), ('intercompany') ON CONFLICT DO NOTHING;
+INSERT INTO "aging_report_setting" ("kind", "month_day") VALUES ('suppliers', 20), ('intercompany', 17) ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "aging_reminder_log" (
     "id" text PRIMARY KEY NOT NULL,

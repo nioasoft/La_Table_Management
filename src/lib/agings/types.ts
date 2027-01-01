@@ -11,10 +11,12 @@ export type AgingReportKind = Exclude<AgingKind, "customers">;
 
 /**
  * When an unpaid supplier invoice counts as late:
- * after_payment_day — invoices of month M are paid on a fixed day of M+2, and are late after it.
- * previous_month    — any invoice from before the current month.
+ * previous_month    — any invoice from before the current month. The default (Reut, 2027-01-01): a
+ *                     payment is posted in the middle of the next month with a future value date,
+ *                     so by then the account is closed.
+ * after_payment_day — invoices of month M are late only after a fixed day of M+2.
  */
-export const SUPPLIER_RULES = ["after_payment_day", "previous_month"] as const;
+export const SUPPLIER_RULES = ["previous_month", "after_payment_day"] as const;
 export type SupplierRule = (typeof SUPPLIER_RULES)[number];
 
 /** Below this an amount is rounding dust. */

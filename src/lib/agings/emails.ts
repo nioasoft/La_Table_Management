@@ -29,6 +29,13 @@ async function renderBoth(email: ReactElement): Promise<Pick<AgingEmail, "html" 
   return { html, text };
 }
 
+/**
+ * Customers' answers: the office mailbox plus CUSTOMER_REMINDER_REPLY_TO (comma
+ * separated), for the bookkeeper who handles them. Separate from the commission
+ * suppliers' DEBT_REMINDER_REPLY_TO.
+ */
+const customerReplyTo = (): string[] => debtReplyTo(process.env.CUSTOMER_REMINDER_REPLY_TO);
+
 const officeReplyTo = (): string[] => debtReplyTo(process.env.DEBT_REMINDER_REPLY_TO);
 
 export async function customerEmail(plan: CustomerPlan): Promise<AgingEmail> {
@@ -42,7 +49,7 @@ export async function customerEmail(plan: CustomerPlan): Promise<AgingEmail> {
       ),
     })
   );
-  return { to: plan.email ? [plan.email] : [], cc: [], replyTo: officeReplyTo(), subject: agingCopy.subjects.customer, ...body };
+  return { to: plan.email ? [plan.email] : [], cc: [], replyTo: customerReplyTo(), subject: agingCopy.subjects.customer, ...body };
 }
 
 export async function handoverEmail(plans: readonly CustomerPlan[], to: string[]): Promise<AgingEmail> {

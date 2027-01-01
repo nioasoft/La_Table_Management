@@ -20,7 +20,7 @@ export interface SupplierAgingReportProps {
 
 const cells = (r: SupplierReportRow) => [r.name, r.amount, r.oldest] as const;
 
-/** Internal weekly report to a company's bookkeeper. */
+/** Internal monthly report to a company's bookkeeper. */
 export function SupplierAgingReportEmail({ companyName, cutoff, paidNoInvoice, late }: SupplierAgingReportProps) {
   return (
     <EmailLayout preview={`גיול ספקים: ${companyName}`} repliesWelcome>

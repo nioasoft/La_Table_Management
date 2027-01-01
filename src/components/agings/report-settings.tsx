@@ -28,7 +28,7 @@ export function ReportSettings({ kind, settings, isSuperUser }: ReportSettingsPr
   const patch = usePatchAgingSettings(kind);
   const [to, setTo] = useState(settings.to.join(", "));
   const [cc, setCc] = useState(settings.cc.join(", "));
-  const [weekday, setWeekday] = useState(String(settings.weekday));
+  const [monthDay, setMonthDay] = useState(String(settings.monthDay));
   const [rule, setRule] = useState<SupplierRule>(settings.supplierRule);
   const [paymentDay, setPaymentDay] = useState(String(settings.supplierPaymentDay));
   const onError = (err: Error) => toast.error(err.message || agingCopy.updateFailed);
@@ -38,7 +38,7 @@ export function ReportSettings({ kind, settings, isSuperUser }: ReportSettingsPr
     patch.mutate(
       {
         reportCc: cc,
-        weekday: Number(weekday),
+        monthDay: Number(monthDay),
         ...(kind === "intercompany" ? { reportTo: to } : { supplierRule: rule, supplierPaymentDay: Number(paymentDay) }),
       },
       { onSuccess: () => toast.success(agingCopy.saved), onError }
@@ -74,19 +74,17 @@ export function ReportSettings({ kind, settings, isSuperUser }: ReportSettingsPr
             <p className="text-xs text-muted-foreground">{kind === "suppliers" ? t.ccHint : t.toHint}</p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="aging-weekday">{t.weekday}</Label>
-            <Select dir="rtl" value={weekday} onValueChange={setWeekday}>
-              <SelectTrigger id="aging-weekday">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {t.weekdays.map((day, i) => (
-                  <SelectItem key={day} value={String(i)}>
-                    {day}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="aging-month-day">{t.monthDay}</Label>
+            <Input
+              id="aging-month-day"
+              type="number"
+              min={1}
+              max={28}
+              required
+              value={monthDay}
+              onChange={(e) => setMonthDay(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">{t.monthDayHint}</p>
           </div>
           {kind === "suppliers" && (
             <>

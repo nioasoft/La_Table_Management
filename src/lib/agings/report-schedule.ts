@@ -1,21 +1,22 @@
-import { addDays, type IsWorkday } from "@/lib/debt-aging/schedule";
-
-/** Day of the week (0 = Sunday) of an ISO date, without a local Date. */
-function weekdayOf(iso: string): number {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-}
-
-/** The latest day on or before `today` that falls on `weekday`. */
-export function lastScheduledDay(today: string, weekday: number): string {
-  return addDays(today, -((weekdayOf(today) - weekday + 7) % 7));
-}
+import { addDays, daysBetween, type IsWorkday } from "@/lib/debt-aging/schedule";
 
 /**
- * A weekly report goes out once per week, on its day or on the first workday
- * after it (a holiday, or a run that failed).
+ * How long after its day a report may still go out: enough for a holiday week
+ * or a run that failed, and short enough that switching the sending on early in
+ * a month does not send last month's report.
  */
-export function isReportDue(today: string, weekday: number, lastSentOn: string | null, isWorkday: IsWorkday): boolean {
+const CATCH_UP_DAYS = 10;
+
+/** The latest day on or before `today` that is day `monthDay` (1 to 28) of its month. */
+export function lastScheduledDay(today: string, monthDay: number): string {
+  const inMonthOf = (iso: string) => `${iso.slice(0, 7)}-${String(monthDay).padStart(2, "0")}`;
+  const thisMonth = inMonthOf(today);
+  return thisMonth <= today ? thisMonth : inMonthOf(addDays(`${today.slice(0, 7)}-01`, -1));
+}
+
+/** A monthly report goes out once per month, on its day or on the first workday after it. */
+export function isReportDue(today: string, monthDay: number, lastSentOn: string | null, isWorkday: IsWorkday): boolean {
   if (!isWorkday(today)) return false;
-  return lastSentOn === null || lastSentOn < lastScheduledDay(today, weekday);
+  const scheduled = lastScheduledDay(today, monthDay);
+  return daysBetween(scheduled, today) <= CATCH_UP_DAYS && (lastSentOn === null || lastSentOn < scheduled);
 }

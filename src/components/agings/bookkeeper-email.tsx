@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { agingCopy } from "@/lib/agings/copy";
 import { usePatchAgingCompany, type AgingCompanyDto } from "@/queries/agings";
 
-/** On a supplier company's card: who gets its weekly report, and what it looks like now. */
+/** On a supplier company's card: who gets its monthly report, and what it looks like now. */
 export function BookkeeperEmail({ company, onPreview }: { company: AgingCompanyDto; onPreview: () => void }) {
   const patch = usePatchAgingCompany("suppliers");
   const [email, setEmail] = useState(company.reportEmail ?? "");

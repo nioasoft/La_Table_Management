@@ -18,7 +18,7 @@ export function parsePaymentTerms(text: string | null): number | null {
 }
 
 /** The last day of the month `months` after the invoice's month. */
-function monthEnd(invoiceDate: string, months: number): string {
+export function monthEnd(invoiceDate: string, months: number): string {
   const [y, m] = invoiceDate.split("-").map(Number);
   const index = y * 12 + (m - 1) + months - 1;
   const first = `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}-01`;

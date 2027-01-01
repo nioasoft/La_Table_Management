@@ -149,7 +149,7 @@ async function sendReport(kind: AgingReportKind, report: DueReport, today: strin
   }
 }
 
-async function supplierReports(today: string): Promise<{ weekday: number; reports: DueReport[] }> {
+async function supplierReports(today: string): Promise<{ monthDay: number; reports: DueReport[] }> {
   const overview = await loadSuppliers(today);
   const reports: DueReport[] = [];
   for (const company of overview.companies) {
@@ -158,25 +158,25 @@ async function supplierReports(today: string): Promise<{ weekday: number; report
     const fresh = company.syncedAt !== null && israelToday(company.syncedAt) === today;
     reports.push({ scope: company.companyId, label: company.nameHe, ready: company.sendingEnabled && fresh, built });
   }
-  return { weekday: overview.settings.weekday, reports };
+  return { monthDay: overview.settings.monthDay, reports };
 }
 
-async function intercompanyReports(today: string): Promise<{ weekday: number; reports: DueReport[] }> {
+async function intercompanyReports(today: string): Promise<{ monthDay: number; reports: DueReport[] }> {
   const overview = await loadIntercompany(today);
   const built = await intercompanyEmail(overview);
   // Pairs that were not pulled today are already left out of the email.
   const reports = built ? [{ scope: "all", label: "בין-חברתי", ready: overview.settings.sendingEnabled, built }] : [];
-  return { weekday: overview.settings.weekday, reports };
+  return { monthDay: overview.settings.monthDay, reports };
 }
 
 async function runReports(kind: AgingReportKind, summary: AgingRunSummary): Promise<void> {
   const { today, mode } = summary;
-  const [{ weekday, reports }, lastSent] = await Promise.all([
+  const [{ monthDay, reports }, lastSent] = await Promise.all([
     kind === "suppliers" ? supplierReports(today) : intercompanyReports(today),
     lastReportDates(kind),
   ]);
   for (const report of reports) {
-    if (!isReportDue(today, weekday, lastSent.get(report.scope) ?? null, isIsraelWorkdayIso)) continue;
+    if (!isReportDue(today, monthDay, lastSent.get(report.scope) ?? null, isIsraelWorkdayIso)) continue;
     if (!report.ready || report.built.email.to.length === 0) {
       summary.held.push(report.label);
       continue;

@@ -58,7 +58,12 @@ export const agingSettingsPatchSchema = z
     sendingEnabled: z.boolean().optional(),
     reportTo: emailList.optional(),
     reportCc: emailList.optional(),
-    weekday: z.number().int().min(0).max(4).optional(),
+    monthDay: z
+      .number({ error: "יום השליחה חייב להיות מספר" })
+      .int("יום השליחה חייב להיות מספר שלם")
+      .min(1, "יום השליחה חייב להיות בין 1 ל-28")
+      .max(28, "יום השליחה חייב להיות בין 1 ל-28")
+      .optional(),
     supplierRule: z.enum(SUPPLIER_RULES).optional(),
     supplierPaymentDay: z
       .number({ error: "יום התשלום חייב להיות מספר" })

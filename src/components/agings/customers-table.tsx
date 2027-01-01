@@ -5,6 +5,8 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { agingCopy } from "@/lib/agings/copy";
 import type { CustomerPlan, CustomerStatus } from "@/lib/agings/customers";
@@ -95,11 +97,27 @@ export function CustomersTable({ plans, clients }: CustomersTableProps) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CustomerPlan | null>(null);
   const [previewing, setPreviewing] = useState<{ id: string; title: string } | null>(null);
-  const visible = plans.filter((p) => matchesSearch(query, p.name, p.email, ...p.lines.map((l) => l.companyName)));
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const missing = plans.filter((p) => !p.email);
+  const filtering = onlyMissing && missing.length > 0;
+  const inScope = filtering ? missing : plans;
+  const visible = inScope.filter((p) => matchesSearch(query, p.name, p.email, ...p.lines.map((l) => l.companyName)));
   const c = t.columns;
   return (
     <div className="space-y-4">
-      <SearchBox value={query} onChange={setQuery} shown={visible.length} total={plans.length} />
+      {missing.length > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/30"
+        >
+          <p>{t.missingEmail(missing.length)}</p>
+          <div className="flex items-center gap-2">
+            <Checkbox id="customers-missing" checked={onlyMissing} onCheckedChange={(v) => setOnlyMissing(v === true)} />
+            <Label htmlFor="customers-missing">{t.onlyMissingEmail}</Label>
+          </div>
+        </div>
+      )}
+      <SearchBox value={query} onChange={setQuery} shown={visible.length} total={inScope.length} />
       {visible.length === 0 ? (
         <p className="py-8 text-center text-muted-foreground">{agingCopy.searchEmpty}</p>
       ) : (

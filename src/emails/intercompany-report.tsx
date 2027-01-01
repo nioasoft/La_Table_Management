@@ -52,7 +52,7 @@ export function IntercompanyReportEmail({ mismatches, overdue, notes }: Intercom
         )}
         {overdue.length > 0 && (
           <>
-            <Text style={s.subheading}>היתרות תואמות, אבל פתוחות מעל 35 יום</Text>
+            <Text style={s.subheading}>היתרות תואמות, אבל עברו יותר מ-35 יום מסוף חודש החשבונית</Text>
             <AgingTable
               head={["מי חייבת", "למי", "סכום", "ימים"]}
               rows={overdue.map((o) => [o.debtor, o.creditor, o.amount, String(o.days)])}
