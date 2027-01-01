@@ -22,6 +22,7 @@ import {
   getBankCreditsForPeriod,
   mergeMonthlyBreakdown,
   changedMonths,
+  changedSupplierIds,
   archiveMonthOwners,
   monthTxnCounts,
 } from "@/lib/bkmvdata-parser";
@@ -41,6 +42,8 @@ interface UpsertResult {
   record?: FranchiseeBkmvYear;
   /** Month keys ("YYYY-MM") whose data actually differs from what was stored. */
   changedMonths: string[];
+  /** Suppliers whose amount differs in those months; null = can't tell, assume all. */
+  changedSuppliers: string[] | null;
 }
 
 /**
@@ -73,8 +76,24 @@ export async function upsertBkmvYearData(
   sourceFileId: string | null,
   opts?: { forceOverwrite?: boolean }
 ): Promise<UpsertResult> {
-  // Check if year already exists and is complete
-  const existing = await database
+  return database.transaction((tx) =>
+    upsertBkmvYearDataIn(tx, franchiseeId, year, monthlyBreakdown, supplierMatches, sourceFileId, opts)
+  );
+}
+
+async function upsertBkmvYearDataIn(
+  tx: Parameters<Parameters<typeof database.transaction>[0]>[0],
+  franchiseeId: string,
+  year: number,
+  monthlyBreakdown: MonthlyBreakdown,
+  supplierMatches: SupplierMatchEntry[] | null,
+  sourceFileId: string | null,
+  opts?: { forceOverwrite?: boolean }
+): Promise<UpsertResult> {
+  // Check if year already exists and is complete. Locked: with two edits at
+  // once, the second must diff against what the first wrote, or the first
+  // one's supplier is overwritten without being reported as changed.
+  const existing = await tx
     .select()
     .from(franchiseeBkmvYear)
     .where(
@@ -83,7 +102,8 @@ export async function upsertBkmvYearData(
         eq(franchiseeBkmvYear.year, year)
       )
     )
-    .limit(1);
+    .limit(1)
+    .for("update");
 
   // Which months this upload actually changes — computed against the stored
   // data BEFORE merging. Callers use it to avoid reacting to the months a
@@ -98,6 +118,13 @@ export async function upsertBkmvYearData(
     }
     monthsChanged.sort();
   }
+
+  // Every supplier's comparison row links to the year's latest source file, so
+  // a different file changes all of them even where the amounts are equal.
+  const sameSource = !!sourceFileId && existing[0]?.latestSourceFileId === sourceFileId;
+  const changedSuppliers = sameSource
+    ? changedSupplierIds(existingBreakdown, monthlyBreakdown, monthsChanged)
+    : null;
 
   // If year exists: merge new months into existing data (last-write-wins)
   // forceOverwrite = true means full replacement (no merge)
@@ -124,7 +151,7 @@ export async function upsertBkmvYearData(
 
   if (existing.length > 0) {
     // Update existing record
-    const [updated] = await database
+    const [updated] = await tx
       .update(franchiseeBkmvYear)
       .set({
         monthlyBreakdown: sql`${JSON.stringify(monthlyBreakdown)}::jsonb`,
@@ -146,10 +173,11 @@ export async function upsertBkmvYearData(
       merged: existing.length > 0,
       record: updated,
       changedMonths: monthsChanged,
+      changedSuppliers,
     };
   } else {
     // Insert new record
-    const [inserted] = await database
+    const [inserted] = await tx
       .insert(franchiseeBkmvYear)
       .values({
         id,
@@ -174,6 +202,7 @@ export async function upsertBkmvYearData(
       merged: false,
       record: inserted,
       changedMonths: monthsChanged,
+      changedSuppliers,
     };
   }
 }
@@ -206,6 +235,7 @@ export async function upsertFromFullBreakdown(
   if (!monthlyBreakdown || Object.keys(monthlyBreakdown).length === 0) return nothing;
 
   let ownedByNewer: string[] = [];
+  const fileMonthCount = Object.keys(monthlyBreakdown).length;
   if (sourceFileId) {
     const [source] = await database
       .select({ status: uploadedFile.processingStatus, createdAt: uploadedFile.createdAt })
@@ -240,6 +270,10 @@ export async function upsertFromFullBreakdown(
   const skipped: number[] = [];
   const merged: number[] = [];
   const monthsChanged: string[] = [];
+  // null = flag every supplier. A month of the file that stays out of the
+  // archive can still reach a session through its uploaded-file fallback.
+  let suppliersChanged: Set<string> | null =
+    Object.keys(monthlyBreakdown).length === fileMonthCount ? new Set() : null;
 
   for (const [year, yearBreakdown] of byYear) {
     const yearSupplierMatches =
@@ -263,6 +297,9 @@ export async function upsertFromFullBreakdown(
       }
     }
     monthsChanged.push(...result.changedMonths);
+    if (result.changedMonths.length === 0) continue;
+    if (!result.changedSuppliers) suppliersChanged = null;
+    for (const id of result.changedSuppliers ?? []) suppliersChanged?.add(id);
   }
 
   // A franchisee's BKMV data just changed — any active reconciliation session
@@ -279,7 +316,13 @@ export async function upsertFromFullBreakdown(
   const months = [
     ...new Set(monthsChanged.filter((k) => /^\d{4}-\d{2}$/.test(k))),
   ].sort();
-  if (!opts?.skipStaleMarking) await flagSessionsStaleForMonths(franchiseeId, months);
+  if (!opts?.skipStaleMarking) {
+    await flagSessionsStaleForMonths(
+      franchiseeId,
+      months,
+      suppliersChanged ? [...suppliersChanged] : undefined
+    );
+  }
 
   return { updated, skipped, merged, changedMonths: months, ownedByNewer };
 }
@@ -363,20 +406,33 @@ export async function getAmountFromYearTable(
   return hasData ? { amount: totalAmount, fileId: latestFileId } : null;
 }
 
-/**
- * Bulk query: get all franchisee amounts for a supplier in a period.
- * Returns Map<franchiseeId, { amount, fileId }>.
- */
-export async function getAllFranchiseeAmountsFromYearTable(
-  supplierId: string,
+type YearAmountRow = Pick<
+  FranchiseeBkmvYear,
+  "franchiseeId" | "monthlyBreakdown" | "latestSourceFileId"
+>;
+
+/** Year rows shared by a batch of session rebuilds, with when each read began. */
+export type YearRowsCache = Map<string, { readAt: Date; rows: YearAmountRow[] }>;
+
+/** Every franchisee's year rows for the years a period touches. */
+export async function getYearRowsForPeriod(
   periodStart: string,
-  periodEnd: string
-): Promise<Map<string, { amount: number; fileId: string | null }>> {
+  periodEnd: string,
+  cache?: YearRowsCache
+): Promise<{ readAt: Date; rows: YearAmountRow[] }> {
   const startYear = parseInt(periodStart.slice(0, 4), 10);
   const endYear = parseInt(periodEnd.slice(0, 4), 10);
+  const key = `${startYear}-${endYear}`;
+  const cached = cache?.get(key);
+  if (cached) return cached;
 
-  const yearRecords = await database
-    .select()
+  const readAt = new Date();
+  const rows = await database
+    .select({
+      franchiseeId: franchiseeBkmvYear.franchiseeId,
+      monthlyBreakdown: franchiseeBkmvYear.monthlyBreakdown,
+      latestSourceFileId: franchiseeBkmvYear.latestSourceFileId,
+    })
     .from(franchiseeBkmvYear)
     .where(
       and(
@@ -384,6 +440,22 @@ export async function getAllFranchiseeAmountsFromYearTable(
         lte(franchiseeBkmvYear.year, endYear)
       )
     );
+  const entry = { readAt, rows };
+  cache?.set(key, entry);
+  return entry;
+}
+
+/**
+ * Bulk query: get all franchisee amounts for a supplier in a period.
+ * Returns Map<franchiseeId, { amount, fileId }>.
+ */
+export async function getAllFranchiseeAmountsFromYearTable(
+  supplierId: string,
+  periodStart: string,
+  periodEnd: string,
+  cache?: YearRowsCache
+): Promise<Map<string, { amount: number; fileId: string | null }>> {
+  const { rows: yearRecords } = await getYearRowsForPeriod(periodStart, periodEnd, cache);
 
   const result = new Map<string, { amount: number; fileId: string | null }>();
 

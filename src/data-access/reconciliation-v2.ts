@@ -35,6 +35,7 @@ import { getVatRateForDate, DEFAULT_VAT_RATE } from "@/data-access/vatRates";
 import { calculateNetFromGross, roundAmount } from "@/lib/file-processor";
 import { getDatabaseError } from "@/lib/drizzle-errors";
 import { ReconciliationSessionError } from "@/lib/reconciliation-session-errors";
+import type { YearRowsCache } from "@/data-access/franchisee-bkmv-year";
 import { reserveRunNumber } from "@/data-access/reconciliation-run-slot";
 
 // ============================================================================
@@ -444,7 +445,8 @@ export async function createReconciliationSession(
   createdBy: string,
   supplierFileIds?: string[],
   /** A rebuild: the active session this run replaces, and when its data was read. */
-  replaces?: { sessionId: string; readFrom: Date }
+  replaces?: { sessionId: string; readFrom: Date },
+  yearRows?: YearRowsCache
 ): Promise<ReconciliationSessionWithDetails | null> {
   // Get supplier info
   const supplierData = await database
@@ -598,7 +600,8 @@ export async function createReconciliationSession(
   const yearAmounts = await getAllFranchiseeAmountsFromYearTable(
     supplierId,
     periodStartDate,
-    periodEndDate
+    periodEndDate,
+    yearRows
   );
 
   // Step 1: Use year table data (preferred source) - apply VAT conversion
@@ -969,11 +972,13 @@ export async function createReconciliationSession(
  * Unlike cloneSessionAndMatchAll (which copies the source's stored amounts),
  * this recomputes BOTH the supplier and franchisee sides from scratch — use it
  * when a newer supplier file or BKMV upload landed after the session was built
- * (the `stale_at` case).
+ * (the `stale_at` case). `yearRows` lets a batch share one read of the BKMV
+ * year rows.
  */
 export async function rebuildReconciliationSession(
   sourceSessionId: string,
-  userId: string
+  userId: string,
+  yearRows?: YearRowsCache
 ): Promise<ReconciliationSessionWithDetails | null> {
   const [source] = await database
     .select()
@@ -988,7 +993,18 @@ export async function rebuildReconciliationSession(
     throw new ReconciliationSessionError("archived", "Cannot rebuild an archived session");
   }
 
-  const startedAt = new Date();
+  let readFrom = new Date();
+  if (yearRows) {
+    // Shared rows may be older than this rebuild: a change since THAT read has
+    // to leave the new run stale.
+    const { getYearRowsForPeriod } = await import("@/data-access/franchisee-bkmv-year");
+    const { readAt } = await getYearRowsForPeriod(
+      source.periodStartDate,
+      source.periodEndDate,
+      yearRows
+    );
+    if (readAt < readFrom) readFrom = readAt;
+  }
 
   // Resolve the latest supplier file(s) for this exact period — handles
   // multi-file suppliers and picks up any upload newer than the source's.
@@ -1015,7 +1031,8 @@ export async function rebuildReconciliationSession(
     source.periodEndDate,
     userId,
     fileIds,
-    { sessionId: source.id, readFrom: startedAt }
+    { sessionId: source.id, readFrom },
+    yearRows
   );
 }
 
@@ -1054,13 +1071,15 @@ export async function markSupplierSessionsStale(
  * Flag active reconciliation sessions stale because a franchisee's BKMV data
  * changed — limited to sessions whose period overlaps AND that actually contain
  * a comparison row for this franchisee — then auto-rebuild the safe ones like
- * markSupplierSessionsStale. Called after a BKMV upsert/approve.
+ * markSupplierSessionsStale. Called after a BKMV upsert/approve. Without
+ * `supplierIds` every supplier's sessions are flagged.
  * Returns how many sessions were flagged.
  */
 export async function markFranchiseeSessionsStale(
   franchiseeId: string,
   periodStart: string,
-  periodEnd: string
+  periodEnd: string,
+  supplierIds?: string[]
 ): Promise<number> {
   const sessions = await database
     .select({ id: reconciliationSession.id })
@@ -1073,6 +1092,7 @@ export async function markFranchiseeSessionsStale(
       and(
         isNull(reconciliationSession.archivedAt),
         eq(reconciliationComparison.franchiseeId, franchiseeId),
+        supplierIds ? inArray(reconciliationSession.supplierId, supplierIds) : undefined,
         lte(reconciliationSession.periodStartDate, periodEnd),
         gte(reconciliationSession.periodEndDate, periodStart)
       )

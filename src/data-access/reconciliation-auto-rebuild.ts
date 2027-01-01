@@ -18,6 +18,7 @@ import {
   user,
 } from "@/db/schema";
 import { humanWorkReason } from "@/lib/reconciliation-auto-rebuild";
+import type { YearRowsCache } from "@/data-access/franchisee-bkmv-year";
 import { rebuildReconciliationSession } from "@/data-access/reconciliation-v2";
 
 export type AutoRebuildReport = {
@@ -112,6 +113,10 @@ export async function autoRebuildStaleSessions(
   const batch = opts.limit === undefined ? safe : safe.slice(0, opts.limit);
   report.deferred = safe.length - batch.length;
 
+  // Every rebuild needs all franchisees' year rows: read them once per batch.
+  // Dropped after a failure or a change mid-batch, so the next read is fresh.
+  let yearRows: YearRowsCache = new Map();
+
   for (const id of batch) {
     if (opts.dryRun) {
       report.rebuilt.push({ from: id, to: "dry-run" });
@@ -123,13 +128,15 @@ export async function autoRebuildStaleSessions(
     try {
       let current = id;
       for (let pass = 0; pass < MAX_PASSES; pass++) {
-        const next = await rebuildReconciliationSession(current, userId);
+        const next = await rebuildReconciliationSession(current, userId, yearRows);
         if (!next) throw new Error("rebuild returned null");
         current = next.id;
         if (!next.staleAt) break;
+        yearRows = new Map();
       }
       report.rebuilt.push({ from: id, to: current });
     } catch (error) {
+      yearRows = new Map();
       report.failed.push({ id, error: error instanceof Error ? error.message : String(error) });
     }
   }

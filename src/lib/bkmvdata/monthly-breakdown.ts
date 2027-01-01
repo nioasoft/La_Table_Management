@@ -184,6 +184,63 @@ export function changedMonths(
     .sort();
 }
 
+/** Amounts are whole agorot; a smaller gap is float noise from summing them. */
+const HALF_AGORA = 0.005;
+
+const sumBy = (
+  entries: MonthlyBreakdownEntry[],
+  key: (e: MonthlyBreakdownEntry) => string | null
+): Map<string, number> => {
+  const totals = new Map<string, number>();
+  for (const e of entries) {
+    const k = key(e);
+    if (k) totals.set(k, (totals.get(k) ?? 0) + e.amount);
+  }
+  return totals;
+};
+
+const differs = (a: number | undefined, b: number | undefined): boolean =>
+  a === undefined || b === undefined ? a !== b : !(Math.abs(a - b) < HALF_AGORA);
+
+/**
+ * Suppliers whose amount differs between `before` and `after` in `months`, or
+ * null when that can't be told for sure — the caller must then treat EVERY
+ * supplier as changed, because a missed rebuild leaves wrong money on screen.
+ * Null when a month is missing on either side, or when anything changed in an
+ * entry that had no supplier (its amount, or a null id resolving to one).
+ */
+export function changedSupplierIds(
+  before: MonthlyBreakdown | undefined,
+  after: MonthlyBreakdown,
+  months: string[]
+): string[] | null {
+  const changed = new Set<string>();
+  for (const month of months) {
+    const old = before?.[month];
+    const now = after[month];
+    if (!old || !now) return null;
+
+    const unlinked = (e: MonthlyBreakdownEntry) => (e.supplierId ? null : e.supplierName);
+    const oldUnlinked = sumBy(old, unlinked);
+    const nowUnlinked = sumBy(now, unlinked);
+    for (const [name, amount] of oldUnlinked) {
+      if (differs(amount, nowUnlinked.get(name))) return null;
+    }
+    // A name that lost its supplier is fine: that supplier's total drops below.
+    const wasLinked = new Set(old.filter((e) => e.supplierId).map((e) => e.supplierName));
+    for (const name of nowUnlinked.keys()) {
+      if (!oldUnlinked.has(name) && !wasLinked.has(name)) return null;
+    }
+
+    const oldTotals = sumBy(old, (e) => e.supplierId);
+    const nowTotals = sumBy(now, (e) => e.supplierId);
+    for (const id of new Set([...oldTotals.keys(), ...nowTotals.keys()])) {
+      if (differs(oldTotals.get(id), nowTotals.get(id))) changed.add(id);
+    }
+  }
+  return [...changed];
+}
+
 /**
  * Collapse a sorted list of "YYYY-MM" keys into [firstMonth, lastMonth] runs of
  * consecutive months. ["2026-01","2026-04","2026-05"] → [[01,01],[04,05]].

@@ -77,6 +77,7 @@ export {
   getBankCreditsForPeriod,
   mergeMonthlyBreakdown,
   changedMonths,
+  changedSupplierIds,
   groupIntoConsecutiveRuns,
   groupMonthlyBreakdownByYear,
   aggregateSupplierMatchesFromBreakdown,
