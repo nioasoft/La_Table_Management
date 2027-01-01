@@ -6,7 +6,7 @@ import {
 import { getSupplierById } from "@/data-access/suppliers";
 import {
   getSupplierFileUploadsBySupplierAndYear,
-  type SupplierFileUploadWithSupplier,
+  type SupplierPeriodFile,
 } from "@/data-access/supplier-file-uploads";
 import {
   getAvailablePeriodsForSupplier,
@@ -80,7 +80,7 @@ export async function GET(
     const isMultiFile = (supplier.fileMapping?.maxUploadFiles ?? 1) > 1;
 
     // Build a map of period key to existing file(s)
-    const filesByPeriod = new Map<string, SupplierFileUploadWithSupplier>();
+    const filesByPeriod = new Map<string, SupplierPeriodFile>();
     const fileCountByPeriod = new Map<string, number>();
     for (const file of allFiles) {
       if (file.periodStartDate && file.periodEndDate) {

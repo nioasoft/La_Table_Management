@@ -27,7 +27,8 @@ interface SupplierFileUploadsResponse {
 async function fetchSupplierFileUploads(
   supplierId?: string,
   limit?: number,
-  period?: UploadPeriodRange
+  period?: UploadPeriodRange,
+  withoutResult?: boolean
 ): Promise<SupplierFileUploadsResponse> {
   const params = new URLSearchParams();
   if (supplierId) params.set("supplierId", supplierId);
@@ -36,6 +37,7 @@ async function fetchSupplierFileUploads(
     params.set("periodStart", period.start);
     params.set("periodEnd", period.end);
   }
+  if (withoutResult) params.set("result", "none");
 
   const res = await fetchWithTimeout(
     `/api/supplier-files?${params.toString()}`
@@ -46,19 +48,22 @@ async function fetchSupplierFileUploads(
 
 /**
  * Hook to fetch upload history for a specific supplier.
- * With `period`, only files whose period overlaps it.
+ * With `period`, only files whose period overlaps it. With `withoutResult`,
+ * each file comes without its processingResult.
  */
 export function useSupplierUploadHistory(
   supplierId: string,
-  options?: { limit?: number; enabled?: boolean; period?: UploadPeriodRange }
+  options?: { limit?: number; enabled?: boolean; period?: UploadPeriodRange; withoutResult?: boolean }
 ) {
   const limit = options?.limit ?? 10;
   return useQuery({
     queryKey: supplierFileUploadKeys.bySupplier(supplierId, {
       limit,
       period: options?.period,
+      withoutResult: options?.withoutResult,
     }),
-    queryFn: () => fetchSupplierFileUploads(supplierId, limit, options?.period),
+    queryFn: () => 
+      fetchSupplierFileUploads(supplierId, limit, options?.period, options?.withoutResult),
     enabled: options?.enabled !== false && !!supplierId,
   });
 }

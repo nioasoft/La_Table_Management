@@ -23,7 +23,8 @@ import { supplierFileUploadsQuerySchema } from "@/schemas/supplier-file-uploads"
 /**
  * GET /api/supplier-files - Get list of supplier file uploads
  * Query: supplierId, status (comma list), limit, offset,
- *        periodStart + periodEnd (files whose period overlaps the range)
+ *        periodStart + periodEnd (files whose period overlaps the range),
+ *        result=none (leave out processingResult)
  */
 export async function GET(request: NextRequest) {
   try {
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest) {
         { status: 400 }
       );
     }
-    const { supplierId, status, limit, offset, periodStart, periodEnd } =
+    const { supplierId, status, limit, offset, periodStart, periodEnd, result: resultMode } =
       parsed.data;
 
     const result = await getSupplierFileUploads({
@@ -48,6 +49,7 @@ export async function GET(request: NextRequest) {
       status,
       limit,
       offset,
+      includeResult: resultMode !== "none",
       periodOverlap:
         periodStart && periodEnd
           ? { start: periodStart, end: periodEnd }

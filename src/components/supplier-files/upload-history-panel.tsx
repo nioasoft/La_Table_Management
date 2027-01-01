@@ -77,11 +77,15 @@ export function UploadHistoryPanel({
   period,
 }: UploadHistoryPanelProps) {
   const [showAll, setShowAll] = useState(false);
-  const latest = useSupplierUploadHistory(supplierId, { limit: 10 });
+  const latest = useSupplierUploadHistory(supplierId, {
+    limit: 10,
+    withoutResult: true,
+  });
   const forPeriod = useSupplierUploadHistory(supplierId, {
     limit: PERIOD_LIMIT,
     period: period && { start: period.start, end: period.end },
     enabled: !!period,
+    withoutResult: true,
   });
   const { data, isLoading, error } = period ? forPeriod : latest;
   // "View all" always counts every upload, not just the selected period's.

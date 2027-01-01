@@ -13,9 +13,11 @@ import {
   type CreateUploadedFileData,
   type UploadLinkStatus,
   type BkmvProcessingResult,
+  type Franchisee,
 } from "@/db/schema";
-import { eq, and, desc, lt, or, sql, isNotNull, gte, lte, inArray, ne, ilike } from "drizzle-orm";
+import { eq, and, count, desc, getTableColumns, lt, or, sql, isNotNull, gte, lte, inArray, ne, ilike } from "drizzle-orm";
 import { randomUUID } from "crypto";
+import { pickJsonKeys } from "./jsonb-pick";
 import { bkmvCoverageEnd, bkmvPeriodDueThrough } from "@/lib/bkmv-coverage";
 
 // Entity types that can have upload links
@@ -93,15 +95,12 @@ export async function getUploadLinkByToken(
   }
 
   // Get count of uploaded files
-  const filesResult = await database
-    .select()
-    .from(uploadedFile)
-    .where(eq(uploadedFile.uploadLinkId, link.id));
+  const fileCounts = await countFilesByLink([link.id]);
 
   return {
     ...link,
     entityName,
-    filesUploaded: filesResult.length,
+    filesUploaded: fileCounts.get(link.id) ?? 0,
   };
 }
 
@@ -180,15 +179,12 @@ export async function getUploadLinkById(
   }
 
   // Get count of uploaded files
-  const filesResult = await database
-    .select()
-    .from(uploadedFile)
-    .where(eq(uploadedFile.uploadLinkId, link.id));
+  const fileCounts = await countFilesByLink([link.id]);
 
   return {
     ...link,
     entityName,
-    filesUploaded: filesResult.length,
+    filesUploaded: fileCounts.get(link.id) ?? 0,
   };
 }
 
@@ -283,21 +279,25 @@ export async function getUploadLinksByEntity(
     )
     .orderBy(desc(uploadLink.createdAt));
 
-  // Get files count for each link
-  const linksWithCount = await Promise.all(
-    results.map(async (link) => {
-      const filesResult = await database
-        .select()
-        .from(uploadedFile)
-        .where(eq(uploadedFile.uploadLinkId, link.id));
-      return {
-        ...link,
-        filesUploaded: filesResult.length,
-      };
-    })
-  );
+  const fileCounts = await countFilesByLink(results.map((link) => link.id));
 
-  return linksWithCount;
+  return results.map((link) => ({
+    ...link,
+    filesUploaded: fileCounts.get(link.id) ?? 0,
+  }));
+}
+
+/** Number of uploaded files per link. Links without files are absent. */
+async function countFilesByLink(linkIds: string[]): Promise<Map<string, number>> {
+  if (linkIds.length === 0) return new Map();
+
+  const rows = await database
+    .select({ linkId: uploadedFile.uploadLinkId, files: count() })
+    .from(uploadedFile)
+    .where(inArray(uploadedFile.uploadLinkId, linkIds))
+    .groupBy(uploadedFile.uploadLinkId);
+
+  return new Map(rows.map((row) => [row.linkId as string, row.files]));
 }
 
 /**
@@ -368,14 +368,31 @@ export async function updateUploadedFileProcessingStatus(
   return updated || null;
 }
 
+/** A file row whose processing result holds only the fields lists display. */
+type UploadedFileSummary = Omit<UploadedFile, "bkmvProcessingResult"> & {
+  bkmvProcessingResult: BkmvResultSummary | null;
+};
+type BkmvResultSummary = Pick<
+  BkmvProcessingResult,
+  "companyId" | "dateRange" | "matchStats" | "processedAt"
+>;
+
+const bkmvResultSummary = pickJsonKeys<BkmvProcessingResult, keyof BkmvResultSummary>(
+  uploadedFile.bkmvProcessingResult,
+  ["companyId", "dateRange", "matchStats", "processedAt"]
+);
+
 /**
  * Get uploaded files that need review (needs_review status)
  * Only returns BKMVDATA files (files with bkmvProcessingResult set)
  * Supplier files without fileMapping are handled separately in supplier_file_upload table
  */
-export async function getUploadedFilesNeedingReview(): Promise<UploadedFile[]> {
+export async function getUploadedFilesNeedingReview(): Promise<UploadedFileSummary[]> {
   return await database
-    .select()
+    .select({
+      ...getTableColumns(uploadedFile),
+      bkmvProcessingResult: bkmvResultSummary,
+    })
     .from(uploadedFile)
     .where(
       and(
@@ -1077,14 +1094,10 @@ export async function getAllUploadLinks(options?: {
 
   const results = await query;
 
-  // Get files count for each link
+  const fileCounts = await countFilesByLink(results.map((link) => link.id));
+
   const linksWithCount = await Promise.all(
     results.map(async (link) => {
-      const filesResult = await database
-        .select()
-        .from(uploadedFile)
-        .where(eq(uploadedFile.uploadLinkId, link.id));
-
       // Get entity name
       let entityName: string | null = null;
       if (link.entityType === "supplier") {
@@ -1113,7 +1126,7 @@ export async function getAllUploadLinks(options?: {
       return {
         ...link,
         entityName,
-        filesUploaded: filesResult.length,
+        filesUploaded: fileCounts.get(link.id) ?? 0,
       };
     })
   );
@@ -1180,7 +1193,7 @@ export async function getBkmvUploadHistory(options: {
   limit?: number;
   offset?: number;
 }): Promise<{
-  files: Array<typeof uploadedFile.$inferSelect & { franchisee: typeof franchisee.$inferSelect | null }>;
+  files: Array<UploadedFileSummary & { franchisee: Pick<Franchisee, "id" | "name" | "code"> | null }>;
   total: number;
 }> {
   const conditions = [
@@ -1238,7 +1251,17 @@ export async function getBkmvUploadHistory(options: {
 
   // Get files with franchisee info
   let query = database
-    .select()
+    .select({
+      file: {
+        ...getTableColumns(uploadedFile),
+        bkmvProcessingResult: bkmvResultSummary,
+      },
+      franchisee: {
+        id: franchisee.id,
+        name: franchisee.name,
+        code: franchisee.code,
+      },
+    })
     .from(uploadedFile)
     .leftJoin(franchisee, eq(uploadedFile.franchiseeId, franchisee.id))
     .where(and(...conditions))
@@ -1255,7 +1278,7 @@ export async function getBkmvUploadHistory(options: {
   const results = await query;
 
   const files = results.map((row) => ({
-    ...row.uploaded_file,
+    ...row.file,
     franchisee: row.franchisee,
   }));
 

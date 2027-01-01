@@ -39,4 +39,10 @@ describe("supplierFileUploadsQuerySchema", () => {
     expect(parse({ limit: "5000" }).success).toBe(false);
     expect(parse({ limit: "0" }).success).toBe(false);
   });
+
+  it("accepts only result=none", () => {
+    expect(parse({ result: "none" }).data?.result).toBe("none");
+    expect(parse({}).data?.result).toBeUndefined();
+    expect(parse({ result: "full" }).success).toBe(false);
+  });
 });

@@ -10,10 +10,11 @@ import {
   type SupplierFileProcessingResult,
   type Franchisee,
 } from "@/db/schema";
-import { eq, and, desc, sql, count, gte, lte, ne, or, isNull } from "drizzle-orm";
+import { eq, and, desc, sql, count, getTableColumns, gte, lte, ne, or, isNull } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { formatDateAsLocal } from "@/lib/date-utils";
 import { calculateBatchCommissions } from "./commissions";
+import { pickJsonKeys } from "./jsonb-pick";
 import { findAliasCollisions } from "./franchisees";
 import { getOrCreateSettlementPeriodByPeriodKey } from "./settlements";
 import { derivePeriodKey } from "@/lib/settlement-periods";
@@ -33,28 +34,26 @@ export type SupplierFileUploadWithDetails = SupplierFileUploadWithSupplier & {
   createdByEmail: string | null;
 };
 
+/** The processing-result fields the review queue displays — not the file's rows. */
+type SupplierResultSummary = Pick<
+  SupplierFileProcessingResult,
+  "totalRows" | "processedRows" | "matchStats" | "processedAt" | "error"
+>;
+export type SupplierFileForReview = Omit<SupplierFileUploadWithSupplier, "processingResult"> & {
+  processingResult: SupplierResultSummary | null;
+};
+
 /**
  * Get all supplier files needing review (status = needs_review)
  */
-export async function getSupplierFilesNeedingReview(): Promise<SupplierFileUploadWithSupplier[]> {
-  const results = await database
+export async function getSupplierFilesNeedingReview(): Promise<SupplierFileForReview[]> {
+  return database
     .select({
-      id: supplierFileUpload.id,
-      supplierId: supplierFileUpload.supplierId,
-      originalFileName: supplierFileUpload.originalFileName,
-      fileUrl: supplierFileUpload.fileUrl,
-      fileSize: supplierFileUpload.fileSize,
-      filePath: supplierFileUpload.filePath,
-      processingStatus: supplierFileUpload.processingStatus,
-      processingResult: supplierFileUpload.processingResult,
-      reviewedBy: supplierFileUpload.reviewedBy,
-      reviewedAt: supplierFileUpload.reviewedAt,
-      reviewNotes: supplierFileUpload.reviewNotes,
-      periodStartDate: supplierFileUpload.periodStartDate,
-      periodEndDate: supplierFileUpload.periodEndDate,
-      createdAt: supplierFileUpload.createdAt,
-      updatedAt: supplierFileUpload.updatedAt,
-      createdBy: supplierFileUpload.createdBy,
+      ...getTableColumns(supplierFileUpload),
+      processingResult: pickJsonKeys<SupplierFileProcessingResult, keyof SupplierResultSummary>(
+        supplierFileUpload.processingResult,
+        ["totalRows", "processedRows", "matchStats", "processedAt", "error"]
+      ),
       supplierName: supplier.name,
       supplierCode: supplier.code,
     })
@@ -62,8 +61,6 @@ export async function getSupplierFilesNeedingReview(): Promise<SupplierFileUploa
     .leftJoin(supplier, eq(supplierFileUpload.supplierId, supplier.id))
     .where(eq(supplierFileUpload.processingStatus, "needs_review"))
     .orderBy(desc(supplierFileUpload.createdAt));
-
-  return results;
 }
 
 /**
@@ -354,6 +351,8 @@ export async function getSupplierFileUploads(options?: {
   periodOverlap?: { start: string; end: string };
   limit?: number;
   offset?: number;
+  /** false leaves processingResult null, for lists that never show the file's rows. */
+  includeResult?: boolean;
 }): Promise<{
   files: SupplierFileUploadWithSupplier[];
   total: number;
@@ -397,7 +396,10 @@ export async function getSupplierFileUploads(options?: {
       fileSize: supplierFileUpload.fileSize,
       filePath: supplierFileUpload.filePath,
       processingStatus: supplierFileUpload.processingStatus,
-      processingResult: supplierFileUpload.processingResult,
+      processingResult:
+        options?.includeResult === false
+          ? sql<SupplierFileProcessingResult | null>`null`
+          : supplierFileUpload.processingResult,
       reviewedBy: supplierFileUpload.reviewedBy,
       reviewedAt: supplierFileUpload.reviewedAt,
       reviewNotes: supplierFileUpload.reviewNotes,
@@ -795,50 +797,44 @@ export async function findDuplicateSupplierFiles(
   return duplicates;
 }
 
+/** What the period picker needs to know about a supplier's file. */
+export type SupplierPeriodFile = Pick<
+  SupplierFileUpload,
+  | "id"
+  | "originalFileName"
+  | "processingStatus"
+  | "periodStartDate"
+  | "periodEndDate"
+  | "createdAt"
+>;
+
 /**
  * Get all supplier file uploads for a specific supplier within a year.
- * Returns files with their periods for completeness tracking.
+ * Returns files with their periods for completeness tracking, without the
+ * processing result.
  */
 export async function getSupplierFileUploadsBySupplierAndYear(
   supplierId: string,
   year: number
-): Promise<SupplierFileUploadWithSupplier[]> {
-  const yearStart = `${year}-01-01`;
-  const yearEnd = `${year}-12-31`;
-
-  const results = await database
+): Promise<SupplierPeriodFile[]> {
+  return database
     .select({
       id: supplierFileUpload.id,
-      supplierId: supplierFileUpload.supplierId,
       originalFileName: supplierFileUpload.originalFileName,
-      fileUrl: supplierFileUpload.fileUrl,
-      fileSize: supplierFileUpload.fileSize,
-      filePath: supplierFileUpload.filePath,
       processingStatus: supplierFileUpload.processingStatus,
-      processingResult: supplierFileUpload.processingResult,
-      reviewedBy: supplierFileUpload.reviewedBy,
-      reviewedAt: supplierFileUpload.reviewedAt,
-      reviewNotes: supplierFileUpload.reviewNotes,
       periodStartDate: supplierFileUpload.periodStartDate,
       periodEndDate: supplierFileUpload.periodEndDate,
       createdAt: supplierFileUpload.createdAt,
-      updatedAt: supplierFileUpload.updatedAt,
-      createdBy: supplierFileUpload.createdBy,
-      supplierName: supplier.name,
-      supplierCode: supplier.code,
     })
     .from(supplierFileUpload)
-    .leftJoin(supplier, eq(supplierFileUpload.supplierId, supplier.id))
     .where(
       and(
         eq(supplierFileUpload.supplierId, supplierId),
-        gte(supplierFileUpload.periodStartDate, yearStart),
-        lte(supplierFileUpload.periodEndDate, yearEnd)
+        gte(supplierFileUpload.periodStartDate, `${year}-01-01`),
+        lte(supplierFileUpload.periodEndDate, `${year}-12-31`)
       )
     )
     .orderBy(desc(supplierFileUpload.periodStartDate));
-
-  return results;
 }
 
 /**

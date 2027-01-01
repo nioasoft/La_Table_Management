@@ -60,12 +60,18 @@ function formatPeriod(start: string | null, end: string | null) {
 export function SupplierUploadsList({ supplierId }: SupplierUploadsListProps) {
   const [offset, setOffset] = useState(0);
   const { data, isLoading, isFetching, error } = useQuery({
-    queryKey: supplierFileUploadKeys.list({ supplierId, limit: PAGE_SIZE, offset }),
+    queryKey: supplierFileUploadKeys.list({
+      supplierId,
+      limit: PAGE_SIZE,
+      offset,
+      withoutResult: true,
+    }),
     queryFn: async (): Promise<SupplierUploadsResponse> => {
       const params = new URLSearchParams({
         supplierId,
         limit: String(PAGE_SIZE),
         offset: String(offset),
+        result: "none",
       });
       const res = await fetchWithTimeout(`/api/supplier-files?${params}`);
       if (!res.ok) {
