@@ -3,7 +3,7 @@
 import { Check, X } from "lucide-react";
 import { toast } from "sonner";
 
-import type { AccountCell, PnlReport } from "@/lib/pnl/build-report";
+import { OPEN_FLAGS, type AccountCell, type OpenFlag, type PnlReport } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
 import { formatShare, formatTarget } from "@/lib/pnl/format";
 import { monthLabel } from "@/lib/pnl/months";
@@ -31,7 +31,7 @@ interface Item {
   accountKey: string;
   name: string;
   cell: AccountCell;
-  mark: "missing" | "jump" | "problem";
+  mark: OpenFlag;
 }
 
 interface ItemChipProps {
@@ -87,8 +87,8 @@ export function ReviewBar({ companyId, canEdit, isViewer, report, onPick, onDone
   const items = report.sections.flatMap((section) =>
     section.accounts.flatMap(({ accountKey, name, cells }): Item[] => {
       const cell = cells[column];
-      const { mark } = cell;
-      return mark === "missing" || mark === "jump" || mark === "problem" ? [{ sectionId: section.id, accountKey, name, cell, mark }] : [];
+      const mark = OPEN_FLAGS.find((flag) => flag === cell.mark);
+      return mark ? [{ sectionId: section.id, accountKey, name, cell, mark }] : [];
     })
   );
   const above = report.sections.filter((s) => s.overTarget[column]);

@@ -9,7 +9,7 @@ import { reportColumns, type ReportView } from "./months";
 /** The columns an approved report is stored with: every one a viewer can choose to see. */
 export const PUBLISHED_VIEW: ReportView = { span: "12", lastYear: true, ytd: true };
 
-/** Never leave the office: her notes (but why an amount is manual, she wants read), that she checked something, what a manual amount replaced, her names' originals. */
+/** Never leave the office: her notes (but why an amount is manual, she wants read), that she checked something, what a manual amount replaced, her names' originals, a lease's terms. */
 const viewerCell = ({ amount, share, mark, note }: AccountCell): AccountCell => ({
   amount,
   share,
@@ -17,6 +17,7 @@ const viewerCell = ({ amount, share, mark, note }: AccountCell): AccountCell => 
   ledger: amount,
   note: mark === "manual" ? note : null,
   replaced: null,
+  rent: null,
 });
 
 export function viewerReport(report: PnlReport): PnlReport {
@@ -40,6 +41,7 @@ export function viewerReport(report: PnlReport): PnlReport {
         originalName: null,
         sortCode: account.sortCode,
         groupId: account.groupId,
+        rentTerms: null,
         cells: account.cells.map(viewerCell),
       })),
     })),

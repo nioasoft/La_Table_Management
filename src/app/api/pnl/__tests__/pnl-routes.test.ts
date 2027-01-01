@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
     saveSortCodeSection: vi.fn(),
     saveAccountSetting: vi.fn(),
     saveSectionTarget: vi.fn(),
+    saveRentRule: vi.fn(),
     saveCell: vi.fn(),
     listOutsideChecks: vi.fn(),
     saveOutsideCheck: vi.fn(),
@@ -77,6 +78,7 @@ beforeEach(() => {
   h.data.saveSortCodeSection.mockResolvedValue(true);
   h.data.saveAccountSetting.mockResolvedValue(true);
   h.data.saveSectionTarget.mockResolvedValue(true);
+  h.data.saveRentRule.mockResolvedValue(true);
   h.data.saveCell.mockResolvedValue(true);
   h.data.listOutsideChecks.mockResolvedValue([]);
   h.refreshCompany.mockResolvedValue({ kind: "ok", movements: 1, accounts: 1, summary: {} });
@@ -89,9 +91,11 @@ const reads: Array<[string, (id?: string) => Promise<Response>]> = [
   ["settings", (id) => getSettings(get("/companies/x/settings"), ctx(id))],
 ];
 const cellBody = { accountKey: "ניהול", month: "2026-11", manualAmount: -3500, checked: false, note: " מים בממוצע " };
+const rentBody = { accountKey: "שכד", fromMonth: "2026-01", parts: [{ kind: "percent", share: 0.03, base: ["הכנסות"] }], fillMissing: false };
 const writes: Array<[string, (id?: string) => Promise<Response>]> = [
   ["refresh", (id) => postRefresh(send("POST", "/companies/x/refresh", { month: "2026-11" }), ctx(id))],
   ["sort code", (id) => patchSettings(send("PATCH", "/companies/x/settings", { sortCode: 745, sectionId: "rent" }), ctx(id))],
+  ["rent rule", (id) => patchSettings(send("PATCH", "/companies/x/settings", rentBody), ctx(id))],
   ["outside check", (id) => putOutsideCheck(send("PUT", "/companies/x/outside-check", { sectionId: "food", month: "2026-11", checked: true }), ctx(id))],
   ["cell", (id) => putCell(send("PUT", "/companies/x/cells", cellBody), ctx(id))],
 ];
@@ -374,6 +378,27 @@ describe("settings", () => {
   it.each([0, 31, -0.1, "0.31"])("rejects a target of %o", async (maxShare) => {
     expect((await patch({ sectionId: "food", maxShare })).status).toBe(400);
     expect(h.data.saveSectionTarget).not.toHaveBeenCalled();
+  });
+
+  it("saves a lease's terms, and null removes them", async () => {
+    expect((await patch(rentBody)).status).toBe(200);
+    expect((await patch({ ...rentBody, parts: null })).status).toBe(200);
+    expect(h.data.saveRentRule.mock.calls).toEqual([["c-1", rentBody, "u-1"], ["c-1", { ...rentBody, parts: null }, "u-1"]]);
+    expect(h.data.saveAccountSetting).not.toHaveBeenCalled();
+    h.data.saveRentRule.mockResolvedValue(false);
+    expect((await patch(rentBody)).status).toBe(404);
+  });
+
+  it.each([
+    { parts: [] },
+    { parts: [{ kind: "percent", share: 3, base: null }] },
+    { parts: [{ kind: "percent", share: 0.03, base: [] }] },
+    { parts: [{ kind: "fixed", amount: -5 }] },
+    { parts: [{ kind: "fixed", amount: 5, share: 0.03 }] },
+    { fromMonth: "2026-13" },
+  ])("rejects lease terms with %o", async (over) => {
+    expect((await patch({ ...rentBody, ...over })).status).toBe(400);
+    expect(h.data.saveRentRule).not.toHaveBeenCalled();
   });
 
   it("404 for an account or section that does not exist", async () => {

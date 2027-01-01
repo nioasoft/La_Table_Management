@@ -1,6 +1,7 @@
 import { departmentOf, LABOR_SECTION, type Department } from "./departments";
 import { flagOf, historyOf, isWaterAccount, type CellFlag } from "./flags";
 import { reportColumns, type ColumnSpec, type ReportView } from "./months";
+import { rentFlag, rentOf, ruleFor, type RentCalculation, type RentRule, type RentTerm } from "./rent";
 
 /**
  * The P&L report as a pure function: monthly amounts per account in,
@@ -62,6 +63,8 @@ export interface ReportInput {
   sortCodeSections: ReadonlyMap<number, string>;
   accounts: readonly AccountInfo[];
   amounts: readonly MonthlyAmount[];
+  /** The leases' terms. An account without any keeps the general rules. */
+  rentRules?: readonly RentRule[];
 }
 
 export interface Cell {
@@ -71,18 +74,20 @@ export interface Cell {
 }
 
 /** What still waits for Reut, loudest first. */
-const OPEN_FLAGS = ["problem", "missing", "jump"] as const;
+export const OPEN_FLAGS = ["problem", "missing", "offRent", "jump"] as const;
 export type OpenFlag = (typeof OPEN_FLAGS)[number];
 
 /** A month's amount of one account, with what Reut should know about it. Amounts are in the shown sign. */
 export interface AccountCell extends Cell {
-  /** Red, yellow, blue, grey on the screen. */
-  mark: CellFlag | "problem" | "manual" | "checked" | null;
+  /** Red, yellow, blue, green, grey on the screen. */
+  mark: CellFlag | "offRent" | "problem" | "manual" | "calculated" | "checked" | null;
   /** What Hashavshevet says. */
   ledger: number;
   note: string | null;
   /** A manual amount the ledger has since replaced. */
   replaced: number | null;
+  /** What the lease says it should be. null = no terms for this month, or no income to take a percent from. */
+  rent: RentCalculation | null;
 }
 
 export interface ReportAccount {
@@ -93,6 +98,8 @@ export interface ReportAccount {
   sortCode: number | null;
   /** The department line it sits under. */
   groupId: string | null;
+  /** The lease's terms in the report month. */
+  rentTerms: RentTerm[] | null;
   cells: AccountCell[];
 }
 
@@ -163,16 +170,34 @@ export function sectionResolver({ sections, sortCodeSections }: SectionSource) {
 
 const cellId = (accountKey: string, month: string): string => `${month} ${accountKey}`;
 
-/** The ledger with Reut's manual amounts in place, wherever the ledger is still what she saw. */
+/**
+ * The ledger with Reut's manual amounts in place, wherever the ledger is still what she saw,
+ * and with the calculated rent where she asked for it and nothing was booked yet.
+ */
 class Amounts {
   private readonly ledger = new Map<string, number>();
   private readonly settings: Map<string, CellSetting>;
+  /** Months somebody posted to. */
+  private readonly posted = new Set<string>();
+  private readonly income: string[];
+  private readonly names: Map<string, string>;
+  private readonly rentRules: readonly RentRule[];
+  private readonly flagUntil: string;
 
-  constructor({ amounts, settings }: Pick<ReportInput, "amounts" | "settings">) {
+  constructor(input: ReportInput) {
+    const { amounts, settings } = input;
+    const sectionOf = sectionResolver(input);
+    const kindOf = new Map(input.accounts.map((a) => [a.accountKey, sectionOf(a).kind]));
+    this.income = input.accounts.filter((a) => kindOf.get(a.accountKey) === "revenue").map((a) => a.accountKey);
+    this.names = new Map(input.accounts.map((a) => [a.accountKey, a.displayName ?? a.name]));
+    // Rent is a cost: an account that became income, or left the report, has nothing to compare.
+    this.rentRules = (input.rentRules ?? []).filter((r) => !["revenue", "excluded"].includes(kindOf.get(r.accountKey) ?? "excluded"));
+    this.flagUntil = input.flagUntil;
     this.settings = new Map(settings.map((s) => [cellId(s.accountKey, s.month), s]));
     for (const a of amounts) {
       const id = cellId(a.accountKey, a.month);
       this.ledger.set(id, (this.ledger.get(id) ?? 0) + toAgorot(a.amount));
+      if (a.amount !== 0) this.posted.add(a.month);
     }
   }
 
@@ -185,7 +210,46 @@ class Amounts {
 
   shown(accountKey: string, month: string): number {
     const setting = this.settingOf(accountKey, month);
-    return setting?.current && setting.manualAmount !== null ? toAgorot(setting.manualAmount) : this.ledgerOf(accountKey, month);
+    if (setting?.current && setting.manualAmount !== null) return toAgorot(setting.manualAmount);
+    return this.calculated(accountKey, month) ?? this.ledgerOf(accountKey, month);
+  }
+
+  get rentAccounts(): string[] {
+    return this.rentRules.map((r) => r.accountKey);
+  }
+
+  rentTerms(accountKey: string, month: string): RentTerm[] | null {
+    const nameOf = (key: string) => this.names.get(key) ?? key;
+    return ruleFor(this.rentRules, accountKey, month)?.parts.map((p) => ({ ...p, baseNames: p.kind === "fixed" ? null : (p.base?.map(nameOf) ?? null) })) ?? null;
+  }
+
+  /** What the lease says, over the months of one column. Agorot, a cost as a positive number. */
+  rent(accountKey: string, months: readonly string[]): (RentCalculation & { agorot: number }) | null {
+    const results = months.map((month) => {
+      const terms = this.posted.has(month) ? this.rentTerms(accountKey, month) : null;
+      const incomeOf = (base: string[] | null) =>
+        this.income.filter((key) => base === null || base.includes(key)).reduce((sum, key) => sum + this.shown(key, month), 0);
+      const parts = terms && rentOf(terms, incomeOf);
+      return terms && parts && parts.map((p, i) => ({ ...p, term: terms[i] }));
+    });
+    // A sum with a month left out would read as a deviation.
+    if (results.some((r) => r === null)) return null;
+    const parts = results.flatMap((r) => r ?? []);
+    const agorot = parts.reduce((sum, p) => sum + p.amount, 0);
+    return {
+      agorot,
+      expected: toShekels(agorot),
+      parts: months.length > 1 ? [] : parts.map(({ term, income, amount }) => ({ term, income: income === null ? null : toShekels(income), amount: toShekels(amount) })),
+    };
+  }
+
+  /** The rent that stands in for a missing invoice, in Hashavshevet's sign. Her say on the empty month comes first. */
+  calculated(accountKey: string, month: string): number | null {
+    if (month > this.flagUntil || this.ledgerOf(accountKey, month) !== 0 || !ruleFor(this.rentRules, accountKey, month)?.fillMissing) return null;
+    const setting = this.settingOf(accountKey, month);
+    if (setting?.current && (setting.manualAmount !== null || setting.checked || setting.problem)) return null;
+    const rent = this.rent(accountKey, [month]);
+    return rent && -rent.agorot;
   }
 }
 
@@ -209,7 +273,8 @@ interface Row {
   section: SectionInfo;
   /** Agorot per column, in Hashavshevet's sign. */
   amounts: number[];
-  marks: Array<Pick<AccountCell, "mark" | "note"> & { ledger: number; replaced: number | null }>;
+  marks: Array<Pick<AccountCell, "mark" | "note" | "rent"> & { ledger: number; replaced: number | null }>;
+  rentTerms: RentTerm[] | null;
 }
 
 function markOf(input: ReportInput, amounts: Amounts, row: Pick<Row, "accountKey" | "info" | "section">, month: string): Row["marks"][number] {
@@ -217,15 +282,19 @@ function markOf(input: ReportInput, amounts: Amounts, row: Pick<Row, "accountKey
   const ledger = amounts.ledgerOf(accountKey, month);
   const setting = amounts.settingOf(accountKey, month);
   const manual = setting?.manualAmount ?? null;
-  const own = { ledger, note: setting?.note ?? null, replaced: manual !== null && !setting?.current ? toAgorot(manual) : null };
+  const rent = amounts.rent(accountKey, [month]);
+  const own = { ledger, note: setting?.note ?? null, replaced: manual !== null && !setting?.current ? toAgorot(manual) : null, rent };
   if (manual !== null && setting?.current) return { ...own, mark: "manual" };
+  if (amounts.calculated(accountKey, month) !== null) return { ...own, mark: "calculated" };
   // Year-end entries are irregular by nature.
   if (month > input.flagUntil || section.kind === "finance") return { ...own, mark: null };
   const history = historyOf(month).map((m) => amounts.shown(accountKey, m));
-  const flag = flagOf(ledger, history, {
-    expense: section.kind === "expense",
-    water: isWaterAccount(row.info?.name ?? accountKey),
-  });
+  const flag = rent
+    ? rentFlag(-ledger, rent.agorot)
+    : flagOf(ledger, history, {
+        expense: section.kind === "expense",
+        water: isWaterAccount(row.info?.name ?? accountKey),
+      });
   if (!flag || !setting?.current) return { ...own, mark: flag };
   return { ...own, mark: setting.problem ? "problem" : setting.checked ? "checked" : flag };
 }
@@ -236,7 +305,7 @@ function reportRows(input: ReportInput, columns: readonly ColumnSpec[]): { rows:
   const amounts = new Amounts(input);
   const infoOf = new Map(input.accounts.map((a) => [a.accountKey, a]));
   const sectionOf = sectionResolver(input);
-  const keys = [...new Set([...input.amounts, ...input.settings].map((a) => a.accountKey))].filter(
+  const keys = [...new Set([...[...input.amounts, ...input.settings].map((a) => a.accountKey), ...amounts.rentAccounts])].filter(
     (key) => sectionOf(infoOf.get(key)).kind !== "excluded"
   );
   const sums = new Map(
@@ -245,12 +314,12 @@ function reportRows(input: ReportInput, columns: readonly ColumnSpec[]): { rows:
   const hasData = columns.map((_, i) => [...sums.values()].some((row) => row[i] !== 0));
   const rows = keys.map((accountKey): Row => {
     const info = infoOf.get(accountKey);
-    const row = { accountKey, info, section: sectionOf(info), amounts: sums.get(accountKey) ?? [] };
+    const row = { accountKey, info, section: sectionOf(info), amounts: sums.get(accountKey) ?? [], rentTerms: amounts.rentTerms(accountKey, input.month) };
     return {
       ...row,
       // A month nobody posted to is not a month with everything missing.
       marks: columns.map((c, i) =>
-        c.kind === "month" && hasData[i] ? markOf(input, amounts, row, c.months[0]) : { ...NO_MARK, ledger: row.amounts[i] }
+        c.kind === "month" && hasData[i] ? markOf(input, amounts, row, c.months[0]) : { ...NO_MARK, ledger: row.amounts[i], rent: amounts.rent(accountKey, c.months) }
       ),
     };
   });
@@ -275,7 +344,7 @@ export function buildReport(input: ReportInput): PnlReport {
   const sections = used.map(({ position: _position, ...section }): ReportSection => {
     const own = rows.filter((r) => r.section.id === section.id);
     const sign = section.kind === "revenue" ? 1 : -1;
-    const accounts = own.map(({ accountKey, info, amounts, marks }): ReportAccount => {
+    const accounts = own.map(({ accountKey, info, amounts, marks, rentTerms }): ReportAccount => {
       const original = info?.name ?? accountKey;
       const name = info?.displayName ?? original;
       return {
@@ -284,10 +353,12 @@ export function buildReport(input: ReportInput): PnlReport {
         originalName: name === original ? null : original,
         sortCode: info?.sortCode ?? null,
         groupId: section.id === LABOR_SECTION ? (departmentOf(original)?.id ?? null) : null,
+        rentTerms,
         cells: cells(amounts, sign).map((cell, i) => ({
           ...cell,
           ...marks[i],
           ledger: toShekels(sign * marks[i].ledger),
+          rent: marks[i].rent && { expected: marks[i].rent.expected, parts: marks[i].rent.parts },
           replaced: marks[i].replaced === null ? null : toShekels(sign * marks[i].replaced),
         })),
       };

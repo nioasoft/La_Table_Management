@@ -10,6 +10,7 @@ import {
   pnlMovement,
   pnlOutsideCheck,
   pnlRefresh,
+  pnlRentRule,
   pnlSection,
   pnlSectionTarget,
   pnlSortCodeMap,
@@ -17,7 +18,8 @@ import {
 import { sectionResolver, type ReportInput, type SectionInfo } from "@/lib/pnl/build-report";
 import { pnlCopy } from "@/lib/pnl/copy";
 import type { PnlCompany, PnlRefreshStore, RefreshSummary } from "@/lib/pnl/refresh";
-import type { PnlAccountSetting, PnlCellSetting, PnlOutsideCheck, PnlSectionTarget, PnlSortCodeSection } from "@/schemas/pnl";
+import type { RentRule } from "@/lib/pnl/rent";
+import type { PnlAccountSetting, PnlCellSetting, PnlOutsideCheck, PnlRentRulePatch, PnlSectionTarget, PnlSortCodeSection } from "@/schemas/pnl";
 
 /**
  * Persistence of the P&L report. Callers check the P&L permission; every query is scoped to one company.
@@ -213,12 +215,25 @@ const listSortCodeSections = (companyId: string) =>
     .where(eq(pnlSortCodeMap.companyId, companyId))
     .orderBy(asc(pnlSortCodeMap.sortCode));
 
+const listRentRules = (companyId: string): Promise<RentRule[]> =>
+  database
+    .select({
+      accountKey: pnlRentRule.accountKey,
+      fromMonth: pnlRentRule.fromMonth,
+      parts: pnlRentRule.parts,
+      fillMissing: pnlRentRule.fillMissing,
+    })
+    .from(pnlRentRule)
+    .where(eq(pnlRentRule.companyId, companyId))
+    .orderBy(asc(pnlRentRule.accountKey), desc(pnlRentRule.fromMonth));
+
 /** Everything the report engine needs, for the given months only. */
 export async function loadReportSource(companyId: string, months: string[]): Promise<Omit<ReportInput, "month" | "view" | "flagUntil">> {
-  const [sections, codes, accounts, amounts, settings] = await Promise.all([
+  const [sections, codes, accounts, rentRules, amounts, settings] = await Promise.all([
     listSections(companyId),
     listSortCodeSections(companyId),
     listAccounts(companyId),
+    listRentRules(companyId),
     database
       .select({
         accountKey: pnlMovement.accountKey,
@@ -237,6 +252,7 @@ export async function loadReportSource(companyId: string, months: string[]): Pro
     sections,
     sortCodeSections: new Map(codes.map((c) => [c.sortCode, c.sectionId])),
     accounts,
+    rentRules,
     amounts: amounts.map((a) => ({ ...a, amount: Number(a.amount) })),
     settings: settings.map(({ accountKey, month, manualAmount, checked, problem, note, ledgerAmount }) => ({
       accountKey,
@@ -307,13 +323,20 @@ export interface PnlSettings {
   /** Every code the company uses; null = no section yet. */
   sortCodes: Array<{ sortCode: number; sectionId: string | null }>;
   accounts: Awaited<ReturnType<typeof listAccounts>>;
+  /** Newest first within each account. */
+  rentRules: RentRule[];
 }
 
 export async function loadPnlSettings(companyId: string): Promise<PnlSettings> {
-  const [sections, mapped, accounts] = await Promise.all([listSections(companyId), listSortCodeSections(companyId), listAccounts(companyId)]);
+  const [sections, mapped, accounts, rentRules] = await Promise.all([
+    listSections(companyId),
+    listSortCodeSections(companyId),
+    listAccounts(companyId),
+    listRentRules(companyId),
+  ]);
   const sectionOf = new Map(mapped.map((m) => [m.sortCode, m.sectionId]));
   const used = [...new Set(accounts.flatMap((a) => (a.sortCode === null ? [] : [a.sortCode])))].sort((a, b) => a - b);
-  return { sections, accounts, sortCodes: used.map((sortCode) => ({ sortCode, sectionId: sectionOf.get(sortCode) ?? null })) };
+  return { sections, accounts, rentRules, sortCodes: used.map((sortCode) => ({ sortCode, sectionId: sectionOf.get(sortCode) ?? null })) };
 }
 
 async function sectionExists(id: string): Promise<boolean> {
@@ -402,6 +425,29 @@ export async function saveOutsideCheck(companyId: string, { sectionId, month, ch
   await database
     .delete(pnlOutsideCheck)
     .where(and(eq(pnlOutsideCheck.companyId, companyId), eq(pnlOutsideCheck.sectionId, sectionId), eq(pnlOutsideCheck.month, month)));
+}
+
+/** No parts removes the rule. false = the company has no such account, or no such income account. */
+export async function saveRentRule(companyId: string, rule: PnlRentRulePatch, userId: string): Promise<boolean> {
+  const { accountKey, fromMonth, parts, fillMissing } = rule;
+  if (parts === null) {
+    await database
+      .delete(pnlRentRule)
+      .where(and(eq(pnlRentRule.companyId, companyId), eq(pnlRentRule.accountKey, accountKey), eq(pnlRentRule.fromMonth, fromMonth)));
+    return true;
+  }
+  const keys = [...new Set([accountKey, ...parts.flatMap((p) => (p.kind === "fixed" ? [] : (p.base ?? [])))])];
+  const known = await database
+    .select({ accountKey: pnlAccount.accountKey })
+    .from(pnlAccount)
+    .where(and(eq(pnlAccount.companyId, companyId), inArray(pnlAccount.accountKey, keys)));
+  if (known.length !== keys.length) return false;
+  const values = { parts, fillMissing, updatedBy: userId, updatedAt: new Date() };
+  await database
+    .insert(pnlRentRule)
+    .values({ companyId, accountKey, fromMonth, ...values })
+    .onConflictDoUpdate({ target: [pnlRentRule.companyId, pnlRentRule.accountKey, pnlRentRule.fromMonth], set: values });
+  return true;
 }
 
 /** false = the company has no such account, or no such section. */

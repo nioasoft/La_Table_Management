@@ -12,6 +12,7 @@ import { AmountCells, LINE, STICKY, tableWidth, type OpenCell } from "./amount-c
 import { CellEditor } from "./cell-editor";
 import { MovementsPanel, type MovementsRow } from "./movements-panel";
 import { OutsideCheck } from "./outside-check";
+import { RentCheck, RentTermsLine } from "./rent-check";
 
 export const accountRowId = (accountKey: string): string => `account:${accountKey}`;
 export const groupRowId = (sectionId: string, groupId: string): string => `group:${sectionId}:${groupId}`;
@@ -51,7 +52,9 @@ function MovementsRowOf({
         <div className="sticky start-0 flex w-fit max-w-[calc(100vw-4rem)] flex-wrap items-start gap-3 p-3 sm:ps-9">
           {/* The movements do not add up to a manual amount: say so, and why. */}
           {approvedMonth && cell?.mark === "manual" && <p className="basis-full text-sm">{pnlCopy.viewerManual(formatExact(cell.amount), cell.note)}</p>}
+          {approvedMonth && cell?.mark === "calculated" && <p className="basis-full text-sm">{pnlCopy.viewerCalculated(formatExact(cell.amount))}</p>}
           <MovementsPanel companyId={companyId} row={row} column={column} approvedMonth={approvedMonth} onClose={() => onOpen(null)} />
+          {cell && <RentCheck cell={cell} />}
           {canEdit && account && column.kind === "month" && (
             <CellEditor
               // A save reloads the report: the form restarts from what was saved.
@@ -90,6 +93,7 @@ function AccountRows({ account, sign, ...shared }: SharedProps & { account: Repo
           {account.originalName && (
             <span className="block text-xs text-muted-foreground">{pnlCopy.inHashavshevet(account.originalName)}</span>
           )}
+          {account.rentTerms && <RentTermsLine terms={account.rentTerms} />}
         </th>
         <AmountCells columns={report.columns} cells={account.cells} reportMonth={report.month} drill={{ rowId, name: account.name, open, onOpen }} />
       </tr>

@@ -23,14 +23,17 @@ interface SheetRow {
   nested?: { hidden: boolean; level: 1 | 2 };
 }
 
-/** Which months hold a number of Reut's. Her own notes stay on the screen: this file goes to the owners. */
-const manualMonths = (report: PnlReport, cells: ReportSection["accounts"][number]["cells"]): string =>
-  report.columns.flatMap((c, i) => (cells[i].mark === "manual" ? [pnlCopy.manualIn(monthLabel(c.months[0]))] : [])).join(", ");
+/** Which months hold a number that is not Hashavshevet's. Her own notes stay on the screen: this file goes to the owners. */
+const ownAmounts = (report: PnlReport, cells: ReportSection["accounts"][number]["cells"]): string =>
+  report.columns.flatMap((c, i) => {
+    const { mark } = cells[i];
+    return mark === "manual" || mark === "calculated" ? [pnlCopy.ownAmountIn(monthLabel(c.months[0]), mark)] : [];
+  }).join(", ");
 
 function sectionRows(report: PnlReport, section: ReportSection): SheetRow[] {
   const nested = { hidden: !section.defaultOpen, level: 1 } as const;
   const accounts = section.accounts.flatMap((a, i): SheetRow[] => {
-    const row = { label: a.name, cells: a.cells, notes: manualMonths(report, a.cells) };
+    const row = { label: a.name, cells: a.cells, notes: ownAmounts(report, a.cells) };
     if (a.groupId === null) return [{ ...row, nested }];
     const group = section.accounts[i - 1]?.groupId === a.groupId ? undefined : section.groups.find((g) => g.id === a.groupId);
     return [...(group ? [{ label: group.name, cells: group.cells, nested }] : []), { ...row, nested: { hidden: true, level: 2 } }];

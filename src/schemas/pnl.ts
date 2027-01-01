@@ -74,6 +74,27 @@ export const pnlAccountSettingSchema = z
   })
   .strict();
 
+const rentAmount = z.number(pnlCopy.rentBadPart).positive(pnlCopy.rentBadPart).max(1e7, pnlCopy.rentBadPart);
+/** 0.03 = 3%. */
+const rentShare = z.number(pnlCopy.rentBadPart).min(0.0001, pnlCopy.rentBadPart).max(1, pnlCopy.rentBadPart);
+const rentBase = z.array(accountKey).min(1, pnlCopy.badSettings).max(50, pnlCopy.badSettings).nullable();
+
+export const pnlRentPartSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("fixed"), amount: rentAmount }).strict(),
+  z.object({ kind: z.literal("percent"), share: rentShare, base: rentBase }).strict(),
+  z.object({ kind: z.literal("greater"), amount: rentAmount, share: rentShare, base: rentBase }).strict(),
+]);
+
+/** A lease's terms from a month on. parts: null = remove them. */
+export const pnlRentRuleSchema = z
+  .object({
+    accountKey,
+    fromMonth: pnlMonthSchema,
+    parts: z.array(pnlRentPartSchema).min(1, pnlCopy.rentBadPart).max(10, pnlCopy.badSettings).nullable(),
+    fillMissing: z.boolean(),
+  })
+  .strict();
+
 /** Reut's layer on one amount. All three empty = back to Hashavshevet. */
 export const pnlCellSchema = z
   .object({
@@ -101,11 +122,12 @@ export const pnlOutsideCheckSchema = z
   .object({ sectionId: z.enum(OUTSIDE_CHECK_SECTIONS, pnlCopy.badSettings), month: pnlMonthSchema, checked: z.boolean() })
   .strict();
 
-export const pnlSettingsPatchSchema = z.union([pnlSortCodeSectionSchema, pnlSectionTargetSchema, pnlAccountSettingSchema]);
+export const pnlSettingsPatchSchema = z.union([pnlSortCodeSectionSchema, pnlSectionTargetSchema, pnlAccountSettingSchema, pnlRentRuleSchema]);
 
 export type PnlSortCodeSection = z.infer<typeof pnlSortCodeSectionSchema>;
 export type PnlSectionTarget = z.infer<typeof pnlSectionTargetSchema>;
 export type PnlAccountSetting = z.infer<typeof pnlAccountSettingSchema>;
+export type PnlRentRulePatch = z.infer<typeof pnlRentRuleSchema>;
 export type PnlCellSetting = z.infer<typeof pnlCellSchema>;
 export type PnlOutsideCheck = z.infer<typeof pnlOutsideCheckSchema>;
 export type PnlPublicationChange = z.infer<typeof pnlPublicationSchema>;
