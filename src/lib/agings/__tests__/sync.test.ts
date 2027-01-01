@@ -60,26 +60,6 @@ describe("syncAgings", () => {
     expect(ledger[2]).toMatchObject({ __MUSTACH_P0__: "200", __MUSTACH_P1__: "200", __MUSTACH_P6__: "10/01/2026" });
   });
 
-  it("counts payments with a future value date, and touches only end dates the report has", async () => {
-    const aging: ReportDefinition = {
-      encryptReportData: "aging",
-      paramsData: [
-        { p_name: "__MUSTACH_P5__", defVal: "12/31/2026" },
-        { p_name: "__MUSTACH_P7__", defVal: "" },
-      ],
-    };
-    const { store } = fakeStore({ getReport: async (code) => (code === "aging" ? aging : def(code)) });
-    const overridesOf = async (kind: "suppliers" | "customers") => {
-      ok.mockClear();
-      await syncAgings(kind, store, { today, run: ok, companyId: "a" });
-      return (ok.mock.calls.find(([, d]) => d.encryptReportData === "aging") as unknown as [string, unknown, Record<string, string>])[2];
-    };
-    const suppliers = await overridesOf("suppliers");
-    expect(suppliers.__MUSTACH_P5__).toBe("12/31/2027");
-    expect(suppliers).not.toHaveProperty("__MUSTACH_P7__");
-    expect(await overridesOf("customers")).not.toHaveProperty("__MUSTACH_P5__");
-  });
-
   it("reads no ledger for customers, and shows the key when names are unavailable", async () => {
     const { store, saved } = fakeStore();
     const run = vi.fn(async (c: string, d: ReportDefinition): Promise<ReportOutcome> =>

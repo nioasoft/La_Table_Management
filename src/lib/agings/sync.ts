@@ -1,6 +1,6 @@
 import { parseAgingRows, type AgingDebt } from "@/lib/debt-aging/parse-aging";
 import { agingOverrides } from "@/lib/debt-aging/sync";
-import { reportParam, runReport, toReportDate, type ReportDefinition } from "@/lib/hconnect-reports";
+import { reportParam, runReport, type ReportDefinition } from "@/lib/hconnect-reports";
 import { balanceOverrides, ledgerOverrides } from "@/lib/pnl/hashavshevet-pull";
 import { parseLedgerRows, parseTrialBalanceRows } from "@/lib/pnl/parse-reports";
 
@@ -64,23 +64,6 @@ const onlySortCode = (overrides: Record<string, string>, sortCode: number): Reco
 /** Movements can carry a later value date (an invoice typed ahead), and they count as recent. */
 const endOfNextYear = (today: string): string => `${Number(today.slice(0, 4)) + 1}-12-31`;
 
-const REPORT_DATE = /^\d{2}\/\d{2}\/\d{4}$/;
-
-/**
- * Suppliers only. Payments are posted ahead with a future value date (Reut,
- * 2027-01-01), so the report's end dates must not stop at today or a paid
- * invoice would look open. Parameters 5 and 7 close the ranges that 4 and 6
- * open; one that holds no date is left as Hashavshevet defined it.
- */
-function includeFuturePayments(def: ReportDefinition, today: string): Record<string, string> {
-  const ends = [reportParam(5), reportParam(7)];
-  return Object.fromEntries(
-    def.paramsData
-      .filter((p) => ends.includes(p.p_name) && REPORT_DATE.test(p.defVal ?? ""))
-      .map((p) => [p.p_name, toReportDate(endOfNextYear(today))])
-  );
-}
-
 async function pullRows(
   run: typeof runReport,
   company: SyncCompany,
@@ -100,7 +83,7 @@ function parseOrFail<T>(parse: () => T): T {
   }
 }
 
-/** Account names are a nicety: the aging report has only keys, and without names the screen shows those. */
+/** Account names are a nicety (the balance starts in 1970 because it omits an account that nets to zero since its start): the aging report has only keys, and without names the screen shows those. */
 async function pullNames(
   run: typeof runReport,
   company: SyncCompany,
@@ -109,7 +92,7 @@ async function pullNames(
 ): Promise<Map<string, string>> {
   if (!def) return new Map();
   try {
-    const overrides = onlySortCode(balanceOverrides("2015-01-01", endOfNextYear(today)), company.sortCode);
+    const overrides = onlySortCode(balanceOverrides("1970-01-01", endOfNextYear(today)), company.sortCode);
     const rows = parseTrialBalanceRows(await pullRows(run, company, def, overrides));
     return new Map(rows.filter((r) => r.name).map((r) => [r.accountKey, r.name]));
   } catch (e) {
@@ -143,10 +126,7 @@ async function pullCompany(
   today: string,
   run: typeof runReport
 ): Promise<AgingBalance[]> {
-  const agingRows = await pullRows(run, company, defs.aging, {
-    ...agingOverrides(company.sortCode),
-    ...(kind === "suppliers" ? includeFuturePayments(defs.aging, today) : {}),
-  });
+  const agingRows = await pullRows(run, company, defs.aging, agingOverrides(company.sortCode));
   const debts: AgingDebt[] = parseOrFail(() => parseAgingRows(agingRows));
   if (debts.length === 0) return [];
   const names = await pullNames(run, company, defs.balance, today);
