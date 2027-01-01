@@ -363,20 +363,33 @@ export async function getAmountFromYearTable(
   return hasData ? { amount: totalAmount, fileId: latestFileId } : null;
 }
 
-/**
- * Bulk query: get all franchisee amounts for a supplier in a period.
- * Returns Map<franchiseeId, { amount, fileId }>.
- */
-export async function getAllFranchiseeAmountsFromYearTable(
-  supplierId: string,
+type YearAmountRow = Pick<
+  FranchiseeBkmvYear,
+  "franchiseeId" | "monthlyBreakdown" | "latestSourceFileId"
+>;
+
+/** Year rows shared by a batch of session rebuilds, with when each read began. */
+export type YearRowsCache = Map<string, { readAt: Date; rows: YearAmountRow[] }>;
+
+/** Every franchisee's year rows for the years a period touches. */
+export async function getYearRowsForPeriod(
   periodStart: string,
-  periodEnd: string
-): Promise<Map<string, { amount: number; fileId: string | null }>> {
+  periodEnd: string,
+  cache?: YearRowsCache
+): Promise<{ readAt: Date; rows: YearAmountRow[] }> {
   const startYear = parseInt(periodStart.slice(0, 4), 10);
   const endYear = parseInt(periodEnd.slice(0, 4), 10);
+  const key = `${startYear}-${endYear}`;
+  const cached = cache?.get(key);
+  if (cached) return cached;
 
-  const yearRecords = await database
-    .select()
+  const readAt = new Date();
+  const rows = await database
+    .select({
+      franchiseeId: franchiseeBkmvYear.franchiseeId,
+      monthlyBreakdown: franchiseeBkmvYear.monthlyBreakdown,
+      latestSourceFileId: franchiseeBkmvYear.latestSourceFileId,
+    })
     .from(franchiseeBkmvYear)
     .where(
       and(
@@ -384,6 +397,22 @@ export async function getAllFranchiseeAmountsFromYearTable(
         lte(franchiseeBkmvYear.year, endYear)
       )
     );
+  const entry = { readAt, rows };
+  cache?.set(key, entry);
+  return entry;
+}
+
+/**
+ * Bulk query: get all franchisee amounts for a supplier in a period.
+ * Returns Map<franchiseeId, { amount, fileId }>.
+ */
+export async function getAllFranchiseeAmountsFromYearTable(
+  supplierId: string,
+  periodStart: string,
+  periodEnd: string,
+  cache?: YearRowsCache
+): Promise<Map<string, { amount: number; fileId: string | null }>> {
+  const { rows: yearRecords } = await getYearRowsForPeriod(periodStart, periodEnd, cache);
 
   const result = new Map<string, { amount: number; fileId: string | null }>();
 

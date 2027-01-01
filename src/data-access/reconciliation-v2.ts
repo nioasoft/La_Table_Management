@@ -35,6 +35,7 @@ import { getVatRateForDate, DEFAULT_VAT_RATE } from "@/data-access/vatRates";
 import { calculateNetFromGross, roundAmount } from "@/lib/file-processor";
 import { getDatabaseError } from "@/lib/drizzle-errors";
 import { ReconciliationSessionError } from "@/lib/reconciliation-session-errors";
+import type { YearRowsCache } from "@/data-access/franchisee-bkmv-year";
 import { reserveRunNumber } from "@/data-access/reconciliation-run-slot";
 
 // ============================================================================
@@ -444,7 +445,8 @@ export async function createReconciliationSession(
   createdBy: string,
   supplierFileIds?: string[],
   /** A rebuild: the active session this run replaces, and when its data was read. */
-  replaces?: { sessionId: string; readFrom: Date }
+  replaces?: { sessionId: string; readFrom: Date },
+  yearRows?: YearRowsCache
 ): Promise<ReconciliationSessionWithDetails | null> {
   // Get supplier info
   const supplierData = await database
@@ -598,7 +600,8 @@ export async function createReconciliationSession(
   const yearAmounts = await getAllFranchiseeAmountsFromYearTable(
     supplierId,
     periodStartDate,
-    periodEndDate
+    periodEndDate,
+    yearRows
   );
 
   // Step 1: Use year table data (preferred source) - apply VAT conversion
@@ -969,11 +972,13 @@ export async function createReconciliationSession(
  * Unlike cloneSessionAndMatchAll (which copies the source's stored amounts),
  * this recomputes BOTH the supplier and franchisee sides from scratch — use it
  * when a newer supplier file or BKMV upload landed after the session was built
- * (the `stale_at` case).
+ * (the `stale_at` case). `yearRows` lets a batch share one read of the BKMV
+ * year rows.
  */
 export async function rebuildReconciliationSession(
   sourceSessionId: string,
-  userId: string
+  userId: string,
+  yearRows?: YearRowsCache
 ): Promise<ReconciliationSessionWithDetails | null> {
   const [source] = await database
     .select()
@@ -988,7 +993,18 @@ export async function rebuildReconciliationSession(
     throw new ReconciliationSessionError("archived", "Cannot rebuild an archived session");
   }
 
-  const startedAt = new Date();
+  let readFrom = new Date();
+  if (yearRows) {
+    // Shared rows may be older than this rebuild: a change since THAT read has
+    // to leave the new run stale.
+    const { getYearRowsForPeriod } = await import("@/data-access/franchisee-bkmv-year");
+    const { readAt } = await getYearRowsForPeriod(
+      source.periodStartDate,
+      source.periodEndDate,
+      yearRows
+    );
+    if (readAt < readFrom) readFrom = readAt;
+  }
 
   // Resolve the latest supplier file(s) for this exact period — handles
   // multi-file suppliers and picks up any upload newer than the source's.
@@ -1015,7 +1031,8 @@ export async function rebuildReconciliationSession(
     source.periodEndDate,
     userId,
     fileIds,
-    { sessionId: source.id, readFrom: startedAt }
+    { sessionId: source.id, readFrom },
+    yearRows
   );
 }
 
@@ -1062,31 +1079,41 @@ export async function markFranchiseeSessionsStale(
   periodStart: string,
   periodEnd: string
 ): Promise<number> {
-  const sessions = await database
-    .select({ id: reconciliationSession.id })
-    .from(reconciliationSession)
-    .innerJoin(
-      reconciliationComparison,
-      eq(reconciliationComparison.sessionId, reconciliationSession.id)
-    )
-    .where(
-      and(
-        isNull(reconciliationSession.archivedAt),
-        eq(reconciliationComparison.franchiseeId, franchiseeId),
-        lte(reconciliationSession.periodStartDate, periodEnd),
-        gte(reconciliationSession.periodEndDate, periodStart)
+  // A rebuild can replace a session between our read and our update. Its new run
+  // may hold the old amounts, so look again until every session we found was
+  // still the active one when we flagged it.
+  const flagged = new Set<string>();
+  for (;;) {
+    const sessions = await database
+      .select({ id: reconciliationSession.id })
+      .from(reconciliationSession)
+      .innerJoin(
+        reconciliationComparison,
+        eq(reconciliationComparison.sessionId, reconciliationSession.id)
       )
-    );
+      .where(
+        and(
+          isNull(reconciliationSession.archivedAt),
+          eq(reconciliationComparison.franchiseeId, franchiseeId),
+          lte(reconciliationSession.periodStartDate, periodEnd),
+          gte(reconciliationSession.periodEndDate, periodStart)
+        )
+      );
 
-  const ids = [...new Set(sessions.map((s) => s.id))];
-  if (ids.length === 0) return 0;
+    const ids = [...new Set(sessions.map((s) => s.id))].filter((id) => !flagged.has(id));
+    if (ids.length === 0) break;
 
-  await database
-    .update(reconciliationSession)
-    .set({ staleAt: new Date(), updatedAt: new Date() })
-    .where(inArray(reconciliationSession.id, ids));
-  await scheduleRebuildOf(ids, undefined);
-  return ids.length;
+    const updated = await database
+      .update(reconciliationSession)
+      .set({ staleAt: new Date(), updatedAt: new Date() })
+      .where(and(inArray(reconciliationSession.id, ids), isNull(reconciliationSession.archivedAt)))
+      .returning({ id: reconciliationSession.id });
+    for (const { id } of updated) flagged.add(id);
+    if (updated.length === ids.length) break;
+  }
+
+  await scheduleRebuildOf([...flagged], undefined);
+  return flagged.size;
 }
 
 /** Dynamic import: reconciliation-auto-rebuild imports this module. */
