@@ -5,6 +5,8 @@ import {
 } from "@/lib/api-middleware";
 import {
   getCommissionReportData,
+  getCommissionReportDetailRows,
+  getCommissionReportOverview,
   getAllBrands,
 } from "@/data-access/commissions";
 import { getActiveVisibleSuppliers } from "@/data-access/suppliers";
@@ -19,6 +21,8 @@ import { commissionFiltersSchema } from "@/lib/validations/report-schemas";
  * - supplierId: Filter by specific supplier (optional)
  * - brandId: Filter by specific brand (optional)
  * - status: Filter by commission status (optional)
+ * - view: "summary" leaves out report.details, "details" returns only the
+ *   trimmed detail rows. Without it the full report is returned.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -65,9 +69,18 @@ export async function GET(request: NextRequest) {
       endDate: filters.endDate ? formatLocalDate(filters.endDate) : undefined,
     };
 
+    const view = searchParams.get("view");
+    if (view === "details") {
+      return NextResponse.json({
+        details: await getCommissionReportDetailRows(dataAccessFilters),
+      });
+    }
+
     // Fetch report data and filter options in parallel
     const [reportData, brands, suppliers] = await Promise.all([
-      getCommissionReportData(dataAccessFilters),
+      view === "summary"
+        ? getCommissionReportOverview(dataAccessFilters)
+        : getCommissionReportData(dataAccessFilters),
       getAllBrands(),
       getActiveVisibleSuppliers(),
     ]);

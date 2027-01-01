@@ -1,5 +1,10 @@
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type {
+  CommissionReportDetailRow,
+  CommissionReportOverview,
+} from "@/data-access/commissions";
+import type { FilterOption } from "@/hooks/use-report-filters";
 
 export const commissionKeys = {
   all: ["commissions"] as const,
@@ -9,7 +14,68 @@ export const commissionKeys = {
   byBrand: (brandId: string) => [...commissionKeys.all, "brand", brandId] as const,
   invoice: () => [...commissionKeys.all, "invoice"] as const,
   detail: (id: string) => [...commissionKeys.all, "detail", id] as const,
+  reports: () => [...commissionKeys.all, "report"] as const,
 };
+
+interface CommissionReportResponse {
+  report: CommissionReportOverview;
+  filters: { brands: FilterOption[]; suppliers: FilterOption[] };
+}
+
+const REPORT_TIMEOUT_MS = 30_000;
+
+async function fetchCommissionReport<T>(
+  view: "summary" | "details",
+  queryString: string,
+  signal: AbortSignal
+): Promise<T> {
+  // fetchWithTimeout drops its timeout when given a signal; here a superseded
+  // request has to be cancelled and a dead one still has to time out.
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener("abort", abort);
+  const timer = setTimeout(abort, REPORT_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    const params = new URLSearchParams(queryString);
+    params.set("view", view);
+    response = await fetch(`/api/commissions/report?${params}`, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) {
+    throw Object.assign(new Error("Failed to fetch report"), { status: response.status });
+  }
+  return response.json();
+}
+
+/** Always loaded fresh on entry or filter change, and kept until then. */
+const reportQueryDefaults = {
+  staleTime: Infinity,
+  gcTime: 0,
+  // Offline must fail and show the error, not wait silently.
+  networkMode: "always",
+  retry: (failureCount: number, error: Error) =>
+    failureCount < 1 && ((error as { status?: number }).status ?? 500) >= 500,
+} as const;
+
+export const commissionReportSummaryQuery = (queryString: string) =>
+  queryOptions({
+    ...reportQueryDefaults,
+    queryKey: [...commissionKeys.reports(), "summary", queryString],
+    queryFn: ({ signal }) =>
+      fetchCommissionReport<CommissionReportResponse>("summary", queryString, signal),
+    placeholderData: keepPreviousData,
+  });
+
+export const commissionReportDetailsQuery = (queryString: string) =>
+  queryOptions({
+    ...reportQueryDefaults,
+    queryKey: [...commissionKeys.reports(), "details", queryString],
+    queryFn: ({ signal }) =>
+      fetchCommissionReport<{ details: CommissionReportDetailRow[] }>("details", queryString, signal),
+  });
 
 export function useCommissions(params?: { supplierId?: string; franchiseeId?: string; periodStartDate?: string; periodEndDate?: string }) {
   const queryParams = new URLSearchParams();
