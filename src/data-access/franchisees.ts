@@ -993,11 +993,13 @@ export async function matchFranchiseeNamesFromFile<
 
   console.log(`[matchFranchiseeNamesFromFile] Built companyIdMap with ${companyIdMap.size} normalized business IDs`);
 
-  // Import and use the matchParsedFileData function
-  const { matchParsedFileData, matchFranchiseeName } = await import("@/lib/franchisee-matcher");
+  const { matchFranchiseeName, createNameMemo } = await import("@/lib/franchisee-matcher");
 
   // Process each row - try franchiseeId matching first, then fall back to name matching
   const results: Array<T & { matchResult: FranchiseeMatchResult }> = [];
+  const memo = createNameMemo();
+  // A file repeats the same few branch names on every row
+  const matchesByName = new Map<string, FranchiseeMatchResult>();
 
   for (const row of parsedData) {
     let matchResult: FranchiseeMatchResult | null = null;
@@ -1031,8 +1033,17 @@ export async function matchFranchiseeNamesFromFile<
 
     // If no franchiseeId match, fall back to name matching
     if (!matchResult) {
-      console.log(`[matchFranchiseeNamesFromFile] Falling back to name matching for: "${row.franchisee}"`);
-      matchResult = matchFranchiseeName(row.franchisee, allFranchisees, config);
+      let nameMatch = matchesByName.get(row.franchisee);
+      if (!nameMatch) {
+        console.log(`[matchFranchiseeNamesFromFile] Falling back to name matching for: "${row.franchisee}"`);
+        nameMatch = matchFranchiseeName(row.franchisee, allFranchisees, config, memo);
+        matchesByName.set(row.franchisee, nameMatch);
+      }
+      // Own copy per row, so editing one row's match never changes another's
+      matchResult = {
+        ...nameMatch,
+        alternatives: nameMatch.alternatives.map((alternative) => ({ ...alternative })),
+      };
     }
 
     results.push({

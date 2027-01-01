@@ -105,6 +105,16 @@ export interface BatchMatchResult {
 // STRING SIMILARITY ALGORITHMS
 // ============================================================================
 
+/** Names are short; anything longer gets its own array so these never grow. */
+const SCRATCH_SIZE = 512;
+const levenshteinRow = new Int32Array(SCRATCH_SIZE);
+const jaroMatches1 = new Int32Array(SCRATCH_SIZE);
+const jaroMatches2 = new Int32Array(SCRATCH_SIZE);
+
+function scratch(buffer: Int32Array, size: number): Int32Array {
+  return size <= SCRATCH_SIZE ? buffer : new Int32Array(size);
+}
+
 /**
  * Calculate Levenshtein distance between two strings
  * (minimum number of single-character edits needed to transform one into the other)
@@ -113,31 +123,25 @@ export function levenshteinDistance(str1: string, str2: string): number {
   const m = str1.length;
   const n = str2.length;
 
-  // Create distance matrix
-  const dp: number[][] = Array(m + 1)
-    .fill(null)
-    .map(() => Array(n + 1).fill(0));
+  // Single rolling row: this runs hundreds of thousands of times per file
+  const row = scratch(levenshteinRow, n + 1);
+  for (let j = 0; j <= n; j++) row[j] = j;
 
-  // Initialize base cases
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-
-  // Fill in the rest of the matrix
   for (let i = 1; i <= m; i++) {
+    let diagonal = row[0];
+    row[0] = i;
+    const char = str1.charCodeAt(i - 1);
     for (let j = 1; j <= n; j++) {
-      if (str1[i - 1] === str2[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1];
-      } else {
-        dp[i][j] = Math.min(
-          dp[i - 1][j] + 1,     // deletion
-          dp[i][j - 1] + 1,     // insertion
-          dp[i - 1][j - 1] + 1  // substitution
-        );
-      }
+      const above = row[j];
+      row[j] =
+        char === str2.charCodeAt(j - 1)
+          ? diagonal
+          : Math.min(above, row[j - 1], diagonal) + 1;
+      diagonal = above;
     }
   }
 
-  return dp[m][n];
+  return row[n];
 }
 
 /**
@@ -164,8 +168,8 @@ export function jaroWinklerSimilarity(str1: string, str2: string): number {
 
   const matchWindow = Math.floor(Math.max(str1.length, str2.length) / 2) - 1;
 
-  const str1Matches: boolean[] = Array(str1.length).fill(false);
-  const str2Matches: boolean[] = Array(str2.length).fill(false);
+  const str1Matches = scratch(jaroMatches1, str1.length).fill(0, 0, str1.length);
+  const str2Matches = scratch(jaroMatches2, str2.length).fill(0, 0, str2.length);
 
   let matches = 0;
   let transpositions = 0;
@@ -175,10 +179,12 @@ export function jaroWinklerSimilarity(str1: string, str2: string): number {
     const start = Math.max(0, i - matchWindow);
     const end = Math.min(i + matchWindow + 1, str2.length);
 
+    const char = str1.charCodeAt(i);
+
     for (let j = start; j < end; j++) {
-      if (str2Matches[j] || str1[i] !== str2[j]) continue;
-      str1Matches[i] = true;
-      str2Matches[j] = true;
+      if (str2Matches[j] || char !== str2.charCodeAt(j)) continue;
+      str1Matches[i] = 1;
+      str2Matches[j] = 1;
       matches++;
       break;
     }
@@ -223,6 +229,92 @@ export function combinedSimilarity(str1: string, str2: string): number {
 
   // Weight Jaro-Winkler higher for name matching (better with transpositions)
   return levSim * 0.4 + jwSim * 0.6;
+}
+
+/**
+ * Letter counts of a name packed into bitmasks: bit k of `once` / `twice` /
+ * `thrice` is set when letter class k (char code & 31) appears at least 1 / 2 / 3
+ * times. Two letters sharing a class only make the bound below looser.
+ */
+interface LetterProfile {
+  once: number;
+  twice: number;
+  thrice: number;
+}
+
+function letterProfile(text: string): LetterProfile {
+  let once = 0;
+  let twice = 0;
+  let thrice = 0;
+  for (let i = 0; i < text.length; i++) {
+    const bit = 1 << (text.charCodeAt(i) & 31);
+    if (twice & bit) thrice |= bit;
+    if (once & bit) twice |= bit;
+    once |= bit;
+  }
+  return { once, twice, thrice };
+}
+
+function countBits(mask: number): number {
+  let x = mask - ((mask >>> 1) & 0x55555555);
+  x = (x & 0x33333333) + ((x >>> 2) & 0x33333333);
+  return Math.imul((x + (x >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+}
+
+/** Letters of `a` that certainly have no counterpart in `b` (a lower bound). */
+function unsharedLetters(a: LetterProfile, b: LetterProfile): number {
+  return (
+    countBits(a.once & ~b.once) +
+    countBits(a.twice & ~b.twice) +
+    countBits(a.thrice & ~b.thrice)
+  );
+}
+
+/** Keeps floating point noise from skipping a pair that ties the floor. */
+const BOUND_EPSILON = 1e-9;
+
+/**
+ * `combinedSimilarity`, except that it returns 0 as soon as the score provably
+ * cannot reach `floor`. Any score at or above `floor` is exactly the same number.
+ */
+export function similarityAtLeast(
+  str1: string,
+  str2: string,
+  floor: number,
+  memo: NameMemo
+): number {
+  if (str1 === str2) return 1;
+  const len1 = str1.length;
+  const len2 = str2.length;
+  if (len1 === 0 || len2 === 0) return 0;
+
+  const maxLength = Math.max(len1, len2);
+  const profile1 = memo.profile(str1);
+  const profile2 = memo.profile(str2);
+  const shared = Math.min(
+    len1 - unsharedLetters(profile1, profile2),
+    len2 - unsharedLetters(profile2, profile1)
+  );
+
+  // Edit distance is at least maxLength - shared, and Jaro matches at most shared
+  const levBound = shared / maxLength;
+  const jaroBound = (shared / len1 + shared / len2 + 1) / 3;
+  let prefix = 0;
+  while (
+    prefix < 4 &&
+    prefix < len1 &&
+    prefix < len2 &&
+    str1.charCodeAt(prefix) === str2.charCodeAt(prefix)
+  ) {
+    prefix++;
+  }
+  const jwBound = jaroBound + prefix * 0.1 * (1 - jaroBound);
+  if (levBound * 0.4 + jwBound * 0.6 < floor - BOUND_EPSILON) return 0;
+
+  const jwSim = jaroWinklerSimilarity(str1, str2);
+  if (levBound * 0.4 + jwSim * 0.6 < floor - BOUND_EPSILON) return 0;
+
+  return calculateSimilarity(str1, str2) * 0.4 + jwSim * 0.6;
 }
 
 // ============================================================================
@@ -281,6 +373,11 @@ export function normalizeName(name: string): string {
     .join(" ");
 }
 
+const SUFFIX_PATTERNS = [
+  "ltd", "inc", "corp", "בעמ", "בע\"מ", "llc", "limited",
+  "branch", "סניף", "store", "חנות", "outlet"
+].map((suffix) => new RegExp(`\\s*${suffix}\\s*$`, "i"));
+
 /**
  * Generate name variants for comparison
  * Creates multiple versions of the name to improve matching
@@ -290,14 +387,9 @@ export function generateNameVariants(name: string): string[] {
   const variants = new Set<string>([normalized]);
 
   // Add version without common suffixes
-  const suffixesToRemove = [
-    "ltd", "inc", "corp", "בעמ", "בע\"מ", "llc", "limited",
-    "branch", "סניף", "store", "חנות", "outlet"
-  ];
-
   let withoutSuffix = normalized;
-  for (const suffix of suffixesToRemove) {
-    withoutSuffix = withoutSuffix.replace(new RegExp(`\\s*${suffix}\\s*$`, "i"), "").trim();
+  for (const pattern of SUFFIX_PATTERNS) {
+    withoutSuffix = withoutSuffix.replace(pattern, "").trim();
   }
   if (withoutSuffix !== normalized) {
     variants.add(withoutSuffix);
@@ -324,26 +416,60 @@ export function generateNameVariants(name: string): string[] {
   return Array.from(variants);
 }
 
+/** Work derived from a name alone, remembered by its text. */
+export interface NameMemo {
+  normalized(name: string): string;
+  variants(name: string): readonly string[];
+  profile(text: string): LetterProfile;
+}
+
+/**
+ * Every name in a file is compared with every alias, so the same strings are
+ * normalized thousands of times. Create one memo per batch and let it go with
+ * the batch: a module-level one would grow forever.
+ */
+export function createNameMemo(): NameMemo {
+  const remember = <T>(compute: (text: string) => T) => {
+    const known = new Map<string, T>();
+    return (text: string): T => {
+      let value = known.get(text);
+      if (value === undefined) {
+        value = compute(text);
+        known.set(text, value);
+      }
+      return value;
+    };
+  };
+  return {
+    normalized: remember(normalizeName),
+    variants: remember(generateNameVariants),
+    profile: remember(letterProfile),
+  };
+}
+
 // ============================================================================
 // MATCHING ENGINE
 // ============================================================================
 
 /**
  * Calculate match score between a search name and a franchisee
- * Returns the best match details
+ * Returns the best match details. Scores below minConfidence may come back as 0:
+ * the caller drops them either way.
  */
 function calculateMatchScore(
   searchName: string,
-  franchisee: Franchisee
+  franchisee: Franchisee,
+  minConfidence: number,
+  memo: NameMemo
 ): { score: number; matchedOn: string; matchType: MatchType } {
-  const searchVariants = generateNameVariants(searchName);
+  const searchVariants = memo.variants(searchName);
 
   let bestScore = 0;
   let bestMatchedOn = "";
   let bestMatchType: MatchType = "no_match";
 
   // Check primary name
-  const primaryNameVariants = generateNameVariants(franchisee.name);
+  const primaryNameVariants = memo.variants(franchisee.name);
 
   for (const searchVariant of searchVariants) {
     for (const nameVariant of primaryNameVariants) {
@@ -353,7 +479,12 @@ function calculateMatchScore(
       }
 
       // Calculate fuzzy similarity
-      const score = combinedSimilarity(searchVariant, nameVariant);
+      const score = similarityAtLeast(
+        searchVariant,
+        nameVariant,
+        Math.max(bestScore, minConfidence),
+        memo
+      );
       if (score > bestScore) {
         bestScore = score;
         bestMatchedOn = "name";
@@ -363,8 +494,8 @@ function calculateMatchScore(
   }
 
   // Check code (exact match only)
-  const normalizedSearch = normalizeName(searchName);
-  const normalizedCode = normalizeName(franchisee.code);
+  const normalizedSearch = memo.normalized(searchName);
+  const normalizedCode = memo.normalized(franchisee.code);
   if (normalizedSearch === normalizedCode) {
     return { score: 1, matchedOn: "code", matchType: "exact_code" };
   }
@@ -372,7 +503,7 @@ function calculateMatchScore(
   // Check aliases
   const aliases = franchisee.aliases || [];
   for (const alias of aliases) {
-    const aliasVariants = generateNameVariants(alias);
+    const aliasVariants = memo.variants(alias);
 
     for (const searchVariant of searchVariants) {
       for (const aliasVariant of aliasVariants) {
@@ -382,7 +513,12 @@ function calculateMatchScore(
         }
 
         // Calculate fuzzy similarity
-        const score = combinedSimilarity(searchVariant, aliasVariant);
+        const score = similarityAtLeast(
+          searchVariant,
+          aliasVariant,
+          Math.max(bestScore, minConfidence),
+          memo
+        );
         if (score > bestScore) {
           bestScore = score;
           bestMatchedOn = `alias:${alias}`;
@@ -402,7 +538,7 @@ function calculateMatchScore(
   const searchTokens = normalizedSearch.split(/\s+/).filter((t) => t.length > 0);
   const searchTokenSet = new Set(searchTokens);
   for (const alias of aliases) {
-    const normalizedAlias = normalizeName(alias);
+    const normalizedAlias = memo.normalized(alias);
     if (normalizedAlias.length < 4) continue; // Too short to be distinctive
     const aliasTokens = normalizedAlias.split(/\s+/).filter((t) => t.length > 0);
     if (aliasTokens.length === 0) continue;
@@ -442,7 +578,7 @@ function calculateMatchScore(
   // us the disambiguating signal (e.g. "ויני" + "חיפה" only matches the
   // Haifa branch, never Hadera/Regba/Karmiel).
   for (const alias of aliases) {
-    const normalizedAlias = normalizeName(alias);
+    const normalizedAlias = memo.normalized(alias);
     if (normalizedAlias.length < 4) continue;
     const aliasTokens = normalizedAlias
       .split(/\s+/)
@@ -471,7 +607,8 @@ function calculateMatchScore(
 export function matchFranchiseeName(
   name: string,
   franchisees: Franchisee[],
-  config: Partial<MatcherConfig> = {}
+  config: Partial<MatcherConfig> = {},
+  memo: NameMemo = createNameMemo()
 ): FranchiseeMatchResult {
   const fullConfig: MatcherConfig = { ...DEFAULT_MATCHER_CONFIG, ...config };
 
@@ -495,7 +632,12 @@ export function matchFranchiseeName(
   }> = [];
 
   for (const franchisee of candidates) {
-    const { score, matchedOn, matchType } = calculateMatchScore(name, franchisee);
+    const { score, matchedOn, matchType } = calculateMatchScore(
+      name,
+      franchisee,
+      fullConfig.minConfidence,
+      memo
+    );
     if (score >= fullConfig.minConfidence) {
       scores.push({ franchisee, score, matchedOn, matchType });
     }
@@ -548,7 +690,8 @@ export function matchFranchiseeNames(
   franchisees: Franchisee[],
   config: Partial<MatcherConfig> = {}
 ): BatchMatchResult {
-  const results = names.map(name => matchFranchiseeName(name, franchisees, config));
+  const memo = createNameMemo();
+  const results = names.map(name => matchFranchiseeName(name, franchisees, config, memo));
 
   // Calculate summary
   const matched = results.filter(r => r.matchedFranchisee && !r.requiresReview);
@@ -610,9 +753,10 @@ export function matchParsedFileData<T extends { franchisee: string }>(
   franchisees: Franchisee[],
   config: Partial<MatcherConfig> = {}
 ): Array<T & { matchResult: FranchiseeMatchResult }> {
+  const memo = createNameMemo();
   return data.map(row => ({
     ...row,
-    matchResult: matchFranchiseeName(row.franchisee, franchisees, config),
+    matchResult: matchFranchiseeName(row.franchisee, franchisees, config, memo),
   }));
 }
 

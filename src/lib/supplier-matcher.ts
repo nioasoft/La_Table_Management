@@ -12,9 +12,10 @@
 
 import type { Supplier } from "@/db/schema";
 import {
-  combinedSimilarity,
+  createNameMemo,
   normalizeName,
-  generateNameVariants,
+  similarityAtLeast,
+  type NameMemo,
 } from "./franchisee-matcher";
 
 // Re-export utility functions from franchisee-matcher
@@ -129,20 +130,23 @@ export interface SupplierBatchMatchResult {
 
 /**
  * Calculate match score between a search name and a supplier
- * Returns the best match details
+ * Returns the best match details. Scores below minConfidence may come back as 0:
+ * the caller drops them either way.
  */
 function calculateSupplierMatchScore(
   searchName: string,
-  supplier: Supplier
+  supplier: Supplier,
+  minConfidence: number,
+  memo: NameMemo
 ): { score: number; matchedOn: string; matchType: SupplierMatchType } {
-  const searchVariants = generateNameVariants(searchName);
+  const searchVariants = memo.variants(searchName);
 
   let bestScore = 0;
   let bestMatchedOn = "";
   let bestMatchType: SupplierMatchType = "no_match";
 
   // Check primary name
-  const primaryNameVariants = generateNameVariants(supplier.name);
+  const primaryNameVariants = memo.variants(supplier.name);
 
   for (const searchVariant of searchVariants) {
     for (const nameVariant of primaryNameVariants) {
@@ -152,7 +156,12 @@ function calculateSupplierMatchScore(
       }
 
       // Calculate fuzzy similarity
-      const score = combinedSimilarity(searchVariant, nameVariant);
+      const score = similarityAtLeast(
+        searchVariant,
+        nameVariant,
+        Math.max(bestScore, minConfidence),
+        memo
+      );
       if (score > bestScore) {
         bestScore = score;
         bestMatchedOn = "name";
@@ -162,8 +171,8 @@ function calculateSupplierMatchScore(
   }
 
   // Check code (exact match only)
-  const normalizedSearch = normalizeName(searchName);
-  const normalizedCode = normalizeName(supplier.code);
+  const normalizedSearch = memo.normalized(searchName);
+  const normalizedCode = memo.normalized(supplier.code);
   if (normalizedSearch === normalizedCode) {
     return { score: 1, matchedOn: "code", matchType: "exact_code" };
   }
@@ -171,7 +180,7 @@ function calculateSupplierMatchScore(
   // Check BKMV aliases
   const bkmvAliases = supplier.bkmvAliases || [];
   for (const alias of bkmvAliases) {
-    const aliasVariants = generateNameVariants(alias);
+    const aliasVariants = memo.variants(alias);
 
     for (const searchVariant of searchVariants) {
       for (const aliasVariant of aliasVariants) {
@@ -181,7 +190,12 @@ function calculateSupplierMatchScore(
         }
 
         // Calculate fuzzy similarity
-        const score = combinedSimilarity(searchVariant, aliasVariant);
+        const score = similarityAtLeast(
+          searchVariant,
+          aliasVariant,
+          Math.max(bestScore, minConfidence),
+          memo
+        );
         if (score > bestScore) {
           bestScore = score;
           bestMatchedOn = `bkmvAlias:${alias}`;
@@ -200,7 +214,8 @@ function calculateSupplierMatchScore(
 export function matchSupplierName(
   name: string,
   suppliers: Supplier[],
-  config: Partial<SupplierMatcherConfig> = {}
+  config: Partial<SupplierMatcherConfig> = {},
+  memo: NameMemo = createNameMemo()
 ): SupplierMatchResult {
   const fullConfig: SupplierMatcherConfig = { ...DEFAULT_SUPPLIER_MATCHER_CONFIG, ...config };
 
@@ -224,7 +239,12 @@ export function matchSupplierName(
   }> = [];
 
   for (const supplier of candidates) {
-    const { score, matchedOn, matchType } = calculateSupplierMatchScore(name, supplier);
+    const { score, matchedOn, matchType } = calculateSupplierMatchScore(
+      name,
+      supplier,
+      fullConfig.minConfidence,
+      memo
+    );
     if (score >= fullConfig.minConfidence) {
       scores.push({ supplier, score, matchedOn, matchType });
     }
@@ -277,7 +297,8 @@ export function matchSupplierNames(
   suppliers: Supplier[],
   config: Partial<SupplierMatcherConfig> = {}
 ): SupplierBatchMatchResult {
-  const results = names.map(name => matchSupplierName(name, suppliers, config));
+  const memo = createNameMemo();
+  const results = names.map(name => matchSupplierName(name, suppliers, config, memo));
 
   // Calculate summary
   const matched = results.filter(r => r.matchedSupplier && !r.requiresReview);
@@ -427,6 +448,8 @@ export function matchBkmvSuppliers(
     ...config,
   };
 
+  const memo = createNameMemo();
+
   // Phase 1: Initial matching - run matchSupplierName for each BKMV name
   const entries: Array<{
     bkmvName: string;
@@ -464,7 +487,7 @@ export function matchBkmvSuppliers(
       };
       entries.push({ bkmvName, summary, matchResult: smallSupplierResult, isBlacklisted: false });
     } else {
-      const matchResult = matchSupplierName(bkmvName, suppliers, bkmvConfig);
+      const matchResult = matchSupplierName(bkmvName, suppliers, bkmvConfig, memo);
       entries.push({ bkmvName, summary, matchResult, isBlacklisted: false });
     }
   }
@@ -521,7 +544,7 @@ export function matchBkmvSuppliers(
         // Supplier already claimed by a higher-confidence entry AND this is not an
         // explicit alias match — re-match excluding all claimed suppliers.
         const availableSuppliers = suppliers.filter(s => !claimedSupplierIds.has(s.id));
-        matchResult = matchSupplierName(bkmvName, availableSuppliers, bkmvConfig);
+        matchResult = matchSupplierName(bkmvName, availableSuppliers, bkmvConfig, memo);
 
         // If we got a new match, claim it
         if (matchResult.matchedSupplier) {
