@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { getTablePage, TablePager } from "@/components/table-pager";
 import { Check, X, AlertTriangle, Edit2, Search } from "lucide-react";
 import { formatCurrency } from "@/lib/translations";
 import type { SettlementLineItem } from "@/data-access/settlement-simple";
@@ -25,9 +26,11 @@ import type { SettlementLineItem } from "@/data-access/settlement-simple";
 interface SettlementTableProps {
   items: SettlementLineItem[];
   onAdjust: (item: SettlementLineItem) => void;
+  /** Identifies the report shown. A new report starts at page 1; a refetch of the same one keeps the page. */
+  reportKey: string;
 }
 
-export function SettlementTable({ items, onAdjust }: SettlementTableProps) {
+export function SettlementTable({ items, onAdjust, reportKey }: SettlementTableProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "matched" | "unmatched">("all");
 
@@ -51,6 +54,12 @@ export function SettlementTable({ items, onAdjust }: SettlementTableProps) {
       return matchesSearch && matchesStatus;
     });
   }, [items, searchQuery, filterStatus]);
+
+  // Changing the report, search or status starts over at page 1; a refetch does not
+  const pageScope = JSON.stringify([reportKey, searchQuery, filterStatus]);
+  const [pageState, setPageState] = useState({ scope: pageScope, page: 1 });
+  if (pageState.scope !== pageScope) setPageState({ scope: pageScope, page: 1 });
+  const { rows: pageItems, ...pagination } = getTablePage(filteredItems, pageState.page);
 
   // Format percentage
   const formatPercent = (rate: number | null): string => {
@@ -126,7 +135,7 @@ export function SettlementTable({ items, onAdjust }: SettlementTableProps) {
                 </TableCell>
               </TableRow>
             ) : (
-              filteredItems.map((item) => (
+              pageItems.map((item) => (
                 <TableRow
                   key={item.commissionId}
                   className={!item.isMatched ? "bg-orange-50/50" : undefined}
@@ -222,6 +231,11 @@ export function SettlementTable({ items, onAdjust }: SettlementTableProps) {
           </TableBody>
         </Table>
       </div>
+
+      <TablePager
+        {...pagination}
+        onPageChange={(page) => setPageState({ scope: pageScope, page })}
+      />
 
       {/* Summary */}
       <div className="text-sm text-muted-foreground text-center">

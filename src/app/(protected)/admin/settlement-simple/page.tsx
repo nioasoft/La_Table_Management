@@ -381,6 +381,7 @@ export default function SettlementSimplePage() {
               <SettlementTable
                 items={report.items}
                 onAdjust={handleOpenAdjustment}
+                reportKey={JSON.stringify(appliedFilters)}
               />
             </CardContent>
           </Card>
