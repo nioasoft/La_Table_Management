@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useUrlTab } from "@/hooks/use-url-tab";
@@ -21,9 +21,10 @@ import {
 } from "@/components/reports";
 import { useReportFilters } from "@/hooks/use-report-filters";
 import {
-  commissionKeys,
   commissionReportDetailsQuery,
   commissionReportSummaryQuery,
+  refreshCommissionReport,
+  reportDetailsMatchSummary,
 } from "@/queries/commissions";
 import type {
   CommissionReportDetailRow,
@@ -185,11 +186,25 @@ export default function CommissionsReportPage() {
   const report = summaryQuery.data?.report;
   const isLoading = summaryQuery.isFetching;
 
-  // Every detail row, so search, sort and the row count cover all of them
+  // Every detail row, so search, sort and the row count cover all of them.
+  // Loaded behind the summary, so the tab is usually ready when it is opened.
+  const isSummaryReady = summaryQuery.isSuccess && !isLoading;
   const detailsQuery = useQuery({
     ...commissionReportDetailsQuery(queryString),
-    enabled: canView && activeTab === "details",
+    enabled: canView && (activeTab === "details" || isSummaryReady),
   });
+
+  // Commissions changed between the two reads: bring the summary up to date,
+  // once per details answer
+  const details = detailsQuery.data?.details;
+  const checkedDetails = useRef<typeof details>(undefined);
+  const { refetch: refetchSummary } = summaryQuery;
+  useEffect(() => {
+    if (!report || !details || !isSummaryReady || detailsQuery.isFetching) return;
+    if (checkedDetails.current === details) return;
+    checkedDetails.current = details;
+    if (!reportDetailsMatchSummary(report.summary, details)) refetchSummary();
+  }, [report, details, isSummaryReady, detailsQuery.isFetching, refetchSummary]);
 
   const filterOptions = summaryQuery.data?.filters;
   useEffect(() => {
@@ -208,9 +223,13 @@ export default function CommissionsReportPage() {
     toast.error("שגיאה בטעינת הנתונים. נסה שוב.");
   }, [error, errorUpdatedAt]);
 
-  // Refetches the summary, and the details too once their tab is open
-  const refreshReport = () =>
-    queryClient.invalidateQueries({ queryKey: commissionKeys.reports() });
+  const refreshReport = () => refreshCommissionReport(queryClient, activeTab === "details");
+
+  const handleTabChange = (tab: string) => {
+    setActiveTab(tab);
+    // The load behind the summary failed unseen: try again before showing an error
+    if (tab === "details" && detailsQuery.isError) detailsQuery.refetch();
+  };
 
   // Handle filter reset
   const handleResetFilters = () => {
@@ -347,7 +366,7 @@ export default function CommissionsReportPage() {
           <ReportSummaryCards cards={summaryCards} columns={4} />
 
           {/* Tabs for different views */}
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full" dir="rtl">
+          <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full" dir="rtl">
             <TabsList className="flex w-full gap-1">
               <TabsTrigger value="byBrand" className="flex items-center gap-2">
                 <Building2 className="h-4 w-4" />
@@ -440,9 +459,9 @@ export default function CommissionsReportPage() {
                     </div>
                   ) : detailsQuery.isError ? (
                     <ReportLoadError onRetry={() => detailsQuery.refetch()} />
-                  ) : detailsQuery.data ? (
+                  ) : details ? (
                     <ReportDataTable
-                      data={detailsQuery.data.details}
+                      data={details}
                       columns={detailColumns}
                       rowKey="id"
                       searchPlaceholder="חיפוש לפי ספק, זכיין או מותג..."

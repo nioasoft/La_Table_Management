@@ -1,5 +1,5 @@
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout";
-import { keepPreviousData, queryOptions, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type {
   CommissionReportDetailRow,
   CommissionReportOverview,
@@ -14,7 +14,8 @@ export const commissionKeys = {
   byBrand: (brandId: string) => [...commissionKeys.all, "brand", brandId] as const,
   invoice: () => [...commissionKeys.all, "invoice"] as const,
   detail: (id: string) => [...commissionKeys.all, "detail", id] as const,
-  reports: () => [...commissionKeys.all, "report"] as const,
+  reportSummaries: () => [...commissionKeys.all, "report", "summary"] as const,
+  reportDetails: () => [...commissionKeys.all, "report", "details"] as const,
 };
 
 interface CommissionReportResponse {
@@ -63,7 +64,7 @@ const reportQueryDefaults = {
 export const commissionReportSummaryQuery = (queryString: string) =>
   queryOptions({
     ...reportQueryDefaults,
-    queryKey: [...commissionKeys.reports(), "summary", queryString],
+    queryKey: [...commissionKeys.reportSummaries(), queryString],
     queryFn: ({ signal }) =>
       fetchCommissionReport<CommissionReportResponse>("summary", queryString, signal),
     placeholderData: keepPreviousData,
@@ -72,10 +73,46 @@ export const commissionReportSummaryQuery = (queryString: string) =>
 export const commissionReportDetailsQuery = (queryString: string) =>
   queryOptions({
     ...reportQueryDefaults,
-    queryKey: [...commissionKeys.reports(), "details", queryString],
+    queryKey: [...commissionKeys.reportDetails(), queryString],
     queryFn: ({ signal }) =>
       fetchCommissionReport<{ details: CommissionReportDetailRow[] }>("details", queryString, signal),
+    // Comparing every old row with its new one on refresh only costs time
+    structuralSharing: false,
   });
+
+/**
+ * Reloads the summary, then the details. A details request already under way
+ * is dropped, as its rows would predate the new summary.
+ */
+export async function refreshCommissionReport(queryClient: QueryClient, detailsOpen: boolean) {
+  await queryClient.cancelQueries({ queryKey: commissionKeys.reportDetails() });
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: commissionKeys.reportSummaries() }),
+    queryClient.invalidateQueries({
+      queryKey: commissionKeys.reportDetails(),
+      refetchType: detailsOpen ? "active" : "none",
+    }),
+  ]);
+}
+
+/** Whether both answers describe the same commissions (they are separate reads). */
+export function reportDetailsMatchSummary(
+  summary: CommissionReportOverview["summary"],
+  details: CommissionReportDetailRow[]
+): boolean {
+  let gross = 0;
+  let commission = 0;
+  for (const row of details) {
+    gross += Number(row.grossAmount);
+    commission += Number(row.commissionAmount);
+  }
+  const agorot = (amount: number) => Math.round(amount * 100);
+  return (
+    details.length === summary.totalCommissions &&
+    agorot(gross) === agorot(summary.totalGrossAmount) &&
+    agorot(commission) === agorot(summary.totalCommissionAmount)
+  );
+}
 
 export function useCommissions(params?: { supplierId?: string; franchiseeId?: string; periodStartDate?: string; periodEndDate?: string }) {
   const queryParams = new URLSearchParams();

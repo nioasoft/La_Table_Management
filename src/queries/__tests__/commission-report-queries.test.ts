@@ -1,9 +1,11 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CommissionReportDetailRow } from "@/data-access/commissions";
 import {
-  commissionKeys,
   commissionReportDetailsQuery,
   commissionReportSummaryQuery,
+  refreshCommissionReport,
+  reportDetailsMatchSummary,
 } from "@/queries/commissions";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -80,24 +82,99 @@ describe("commission report queries", () => {
     expect(await run(async () => json({}, 400))).toBe(1);
   });
 
-  it("refresh reloads details the next time their tab opens, a plain reopen does not", async () => {
-    const fetchMock = vi.fn(async () => json({ details: [] }));
-    vi.stubGlobal("fetch", fetchMock);
-    const client = new QueryClient();
-    const open = { ...commissionReportDetailsQuery(""), enabled: true };
-    const closed = { ...open, enabled: false };
-    const observer = new QueryObserver<unknown>(client, open as never);
-    const stop = observer.subscribe(() => {});
-    await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true));
-    observer.setOptions(closed as never);
-    observer.setOptions(open as never);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+  /** The page's two queries, with the details enabled by the same rule. */
+  const mountReport = (client: QueryClient, tabOpen = false) => {
+    const summary = new QueryObserver<unknown>(client, commissionReportSummaryQuery("") as never);
+    const sync = () => {
+      const s = summary.getCurrentResult();
+      details.setOptions({
+        ...commissionReportDetailsQuery(""),
+        enabled: view.tabOpen || (s.isSuccess && !s.isFetching),
+      } as never);
+    };
+    const details = new QueryObserver<unknown>(client, {
+      ...commissionReportDetailsQuery(""),
+      enabled: tabOpen,
+    } as never);
+    const view = { tabOpen, summary, details, sync, stop: () => {} };
+    const stops = [details.subscribe(() => {}), summary.subscribe(sync)];
+    view.stop = () => stops.forEach((stop) => stop());
+    return view;
+  };
+  const viewOf = (url: string) => new URL(url, "http://x").searchParams.get("view");
 
-    observer.setOptions(closed as never);
-    await client.invalidateQueries({ queryKey: commissionKeys.reports() });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    observer.setOptions(open as never);
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    stop();
+  it("loads details only after the summary, and opening the tab joins that request", async () => {
+    const calls: { view: string | null; resolve: (r: Response) => void }[] = [];
+    vi.stubGlobal("fetch", (url: string) =>
+      new Promise<Response>((resolve) => calls.push({ view: viewOf(url), resolve }))
+    );
+    const view = mountReport(new QueryClient());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.map((c) => c.view)).toEqual(["summary"]);
+    calls[0].resolve(json({ report: {} }));
+    await vi.waitFor(() => expect(calls.map((c) => c.view)).toEqual(["summary", "details"]));
+    view.tabOpen = true;
+    view.sync();
+    calls[1].resolve(json({ details: ["row"] }));
+    await vi.waitFor(() => expect(view.details.getCurrentResult().data).toEqual({ details: ["row"] }));
+    expect(calls).toHaveLength(2);
+    view.stop();
+  });
+
+  it.each([false, true])("refresh drops a details request under way (tab open: %s)", async (tabOpen) => {
+    const signals: AbortSignal[] = [];
+    let version = 1;
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      if (viewOf(url) === "summary") return Promise.resolve(json({ version }));
+      signals.push(init.signal!);
+      if (version === 1) return new Promise(() => {});
+      return Promise.resolve(json({ details: [version] }));
+    });
+    const client = new QueryClient();
+    const view = mountReport(client, tabOpen);
+    await vi.waitFor(() => expect(view.summary.getCurrentResult().isSuccess).toBe(true));
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    version = 2;
+    await refreshCommissionReport(client, tabOpen);
+    await vi.waitFor(() => expect(view.details.getCurrentResult().data).toEqual({ details: [2] }));
+    expect(view.summary.getCurrentResult().data).toEqual({ version: 2 });
+    expect(signals[0].aborted).toBe(true);
+    expect(signals).toHaveLength(2);
+    view.stop();
+  });
+
+  it("refresh reloads loaded details once, a plain reopen does not", async () => {
+    const urls: (string | null)[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      urls.push(viewOf(url));
+      return json({ details: [] });
+    });
+    const client = new QueryClient();
+    const view = mountReport(client);
+    await vi.waitFor(() => expect(view.details.getCurrentResult().isSuccess).toBe(true));
+    for (const open of [true, false, true, false]) {
+      view.tabOpen = open;
+      view.sync();
+    }
+    expect(urls).toEqual(["summary", "details"]);
+    await refreshCommissionReport(client, false);
+    await vi.waitFor(() => expect(urls).toEqual(["summary", "details", "summary", "details"]));
+    view.stop();
+  });
+});
+
+describe("reportDetailsMatchSummary", () => {
+  const row = (grossAmount: string, commissionAmount: string) =>
+    ({ grossAmount, commissionAmount }) as CommissionReportDetailRow;
+  const summary = (totalCommissions: number, totalGrossAmount: number, totalCommissionAmount: number) =>
+    ({ totalCommissions, totalGrossAmount, totalCommissionAmount }) as never;
+
+  it("ignores float noise but not one agora or one row", () => {
+    const rows = [row("0.10", "0.01"), row("0.20", "0.02"), row("-5.55", "-1.00")];
+    expect(reportDetailsMatchSummary(summary(3, -5.25, -0.97), rows)).toBe(true);
+    expect(reportDetailsMatchSummary(summary(3, -5.24, -0.97), rows)).toBe(false);
+    expect(reportDetailsMatchSummary(summary(3, -5.25, -0.96), rows)).toBe(false);
+    expect(reportDetailsMatchSummary(summary(4, -5.25, -0.97), rows)).toBe(false);
+    expect(reportDetailsMatchSummary(summary(0, 0, 0), [])).toBe(true);
   });
 });
