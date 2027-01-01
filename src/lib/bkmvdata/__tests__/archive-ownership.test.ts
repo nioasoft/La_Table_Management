@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   monthTxnCounts,
   archiveMonthOwners,
+  changedFileSuppliers,
   withTrustedSupplierIds,
   canonicalArchiveMonths,
   type ArchiveSourceFile,
@@ -102,5 +103,39 @@ describe("canonicalArchiveMonths", () => {
     const result = canonicalArchiveMonths([fullYear2025, ytd2026], ["2025-09", "2026-01"]);
     expect(result["2025-09"]?.[0].amount).toBe(9000);
     expect(result["2026-01"]?.[0].amount).toBe(1000);
+  });
+});
+
+describe("changedFileSuppliers", () => {
+  const match = (bkmvName: string, matchedSupplierId: string | null, confidence = 1) => ({
+    bkmvName, matchedSupplierId, confidence, matchType: "exact_name", amount: 10,
+  });
+  const entry = (supplierName: string, supplierId: string | null) => ({
+    supplierName, supplierId, amount: 10, transactionCount: 1,
+  });
+  const file = (n: string | null, m: string | null) => ({
+    supplierMatches: [match("N", n), match("M", m)],
+    monthlyBreakdown: { "2026-10": [entry("N", n), entry("M", m)] },
+  });
+
+  it("names the suppliers a link, an unlink or a move touched", () => {
+    expect(changedFileSuppliers(file(null, "b"), file("a", "b"))).toEqual(["a"]);
+    expect(changedFileSuppliers(file("a", "b"), file(null, "b"))).toEqual(["a"]);
+    expect(changedFileSuppliers(file("a", "b"), file("c", "b"))).toEqual(["a", "c"]);
+  });
+
+  it("counts a fuzzy suggestion as not linked", () => {
+    const fuzzy = { ...file(null, "b"), supplierMatches: [match("N", "z", 0.9), match("M", "b")] };
+    expect(changedFileSuppliers(fuzzy, file("a", "b"))).toEqual(["a"]);
+  });
+
+  it.each([
+    ["there is no breakdown", { ...file("a", "b"), monthlyBreakdown: undefined }],
+    ["a matched name is unlinked in the breakdown", { ...file("a", "b"), monthlyBreakdown: file(null, "b").monthlyBreakdown }],
+    ["the breakdown links a name its match does not", { ...file(null, "b"), monthlyBreakdown: file("a", "b").monthlyBreakdown }],
+    ["a matched name is missing from the breakdown", { ...file("a", "b"), monthlyBreakdown: { "2026-10": [entry("M", "b")] } }],
+  ])("can't tell when %s, before or after the edit", (_, broken) => {
+    expect(changedFileSuppliers(broken, file("a", "b"))).toBeNull();
+    expect(changedFileSuppliers(file("a", "b"), broken)).toBeNull();
   });
 });

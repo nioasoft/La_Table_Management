@@ -90,9 +90,10 @@ export {
   monthTxnCounts,
   archiveMonthOwners,
   withTrustedSupplierIds,
+  changedFileSuppliers,
   canonicalArchiveMonths,
 } from './archive-ownership';
-export type { ArchiveSourceFile, ArchiveFileMonths } from './archive-ownership';
+export type { ArchiveSourceFile, ArchiveFileMonths, FileSupplierData } from './archive-ownership';
 
 // Formatters
 export { formatAmount } from './formatters';

@@ -135,12 +135,23 @@ describe("changedSupplierIds", () => {
     expect(changedSupplierIds(jan(entry("מקאטי", 0, "sup-1")), jan(), JAN)).toEqual(["sup-1"]);
   });
 
-  it("ignores float noise below an agora but never a real agora", () => {
-    const before = jan(entry("מקאטי", 0.3, "sup-1"), entry("זר", 0.3, null));
-    const noise = jan(entry("מקאטי", 0.1 + 0.2, "sup-1"), entry("זר", 0.1 + 0.2, null));
-    expect(changedMonths(before, noise)).toEqual(JAN);
-    expect(changedSupplierIds(before, noise, JAN)).toEqual([]);
-    expect(changedSupplierIds(jan(entry("א", 4255888.99, "s")), jan(entry("א", 4255889, "s")), JAN)).toEqual(["s"]);
+  it("names a supplier on the smallest difference, even when its total is equal", () => {
+    expect(changedSupplierIds(jan(entry("א", 0.3, "s")), jan(entry("א", 0.1 + 0.2, "s")), JAN)).toEqual(["s"]);
+    const split = jan(entry("א", 60, "s"), entry("ב", 40, "s"));
+    expect(changedSupplierIds(jan(entry("א", 100, "s")), split, JAN)).toEqual(["s"]);
+  });
+
+  it("names only the new supplier when an unlinked name resolves to it", () => {
+    const before = jan(entry("מקאטי", 1000, null), entry("גרינטי", 500, "sup-2"));
+    const after = jan(entry("מקאטי", 1000, "sup-1"), entry("גרינטי", 500, "sup-2"));
+    expect(changedSupplierIds(before, after, JAN)).toEqual(["sup-1"]);
+  });
+
+  it("names nobody when only an unlinked name changed, appeared or vanished", () => {
+    const before = jan(entry("זר", 10, null));
+    expect(changedSupplierIds(before, jan(entry("זר", 11, null)), JAN)).toEqual([]);
+    expect(changedSupplierIds(before, jan(), JAN)).toEqual([]);
+    expect(changedSupplierIds(jan(), before, JAN)).toEqual([]);
   });
 
   it("looks only at the months it was given", () => {
@@ -156,23 +167,6 @@ describe("changedSupplierIds", () => {
 
     it("when a month was removed", () => {
       expect(changedSupplierIds(q1, {}, JAN)).toBeNull();
-    });
-
-    it("when an unlinked name resolves to a supplier (alias added)", () => {
-      const before = jan(entry("מקאטי", 1000, null));
-      expect(changedSupplierIds(before, jan(entry("מקאטי", 1000, "sup-1")), JAN)).toBeNull();
-    });
-
-    it("when an unlinked name changed, appeared or vanished", () => {
-      const before = jan(entry("זר", 10, null));
-      expect(changedSupplierIds(before, jan(entry("זר", 11, null)), JAN)).toBeNull();
-      expect(changedSupplierIds(before, jan(), JAN)).toBeNull();
-      expect(changedSupplierIds(jan(), before, JAN)).toBeNull();
-    });
-
-    it("when an amount is not a number", () => {
-      const broken = jan(entry("זר", NaN, null));
-      expect(changedSupplierIds(broken, broken, JAN)).toBeNull();
     });
   });
 
@@ -199,8 +193,7 @@ describe("changedSupplierIds", () => {
         for (const [from, to] of [["2026-01-01", "2026-03-31"], ["2026-02-01", "2026-02-28"]]) {
           const was = getAmountForPeriod(before, id, from, to);
           const is = getAmountForPeriod(after, id, from, to);
-          expect(was === null).toBe(is === null);
-          expect(Math.abs((was ?? 0) - (is ?? 0))).toBeLessThan(0.005);
+          expect(is).toBe(was);
         }
       }
     }

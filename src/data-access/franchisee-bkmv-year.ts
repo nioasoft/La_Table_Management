@@ -15,6 +15,7 @@ import { eq, and, gte, lte, inArray, sql } from "drizzle-orm";
 import { getLiveBkmvFileMonths, flagSessionsStaleForMonths } from "@/data-access/bkmv-archive-ownership";
 import {
   type BankCredit,
+  type FileSupplierData,
   type MonthlyBreakdown,
   groupMonthlyBreakdownByYear,
   aggregateSupplierMatchesFromBreakdown,
@@ -23,6 +24,7 @@ import {
   mergeMonthlyBreakdown,
   changedMonths,
   changedSupplierIds,
+  changedFileSuppliers,
   archiveMonthOwners,
   monthTxnCounts,
 } from "@/lib/bkmvdata-parser";
@@ -217,13 +219,22 @@ async function upsertBkmvYearDataIn(
  * one, and months a NEWER live file owns stay with it (`ownedByNewer`).
  * Before this, a stray month or an older file overwrote whole archive months
  * (קינג קונג רעננה Sep 2025: ₪4.26M → ₪3,835 from a 2026 file).
+ *
+ * Every supplier's session is flagged stale, unless the caller passes `edit`:
+ * the source file's stored result before and after this edit. Pass it only when
+ * nothing else about the file changes (its status decides whether sessions read
+ * it at all). Even then, any doubt flags every supplier.
  */
 export async function upsertFromFullBreakdown(
   franchiseeId: string,
   monthlyBreakdown: MonthlyBreakdown | undefined,
   supplierMatches: SupplierMatchEntry[] | null,
   sourceFileId: string | null,
-  opts?: { forceOverwrite?: boolean; skipStaleMarking?: boolean }
+  opts?: {
+    forceOverwrite?: boolean;
+    skipStaleMarking?: boolean;
+    edit?: { before: FileSupplierData; after: FileSupplierData };
+  }
 ): Promise<{
   updated: number[];
   skipped: number[];
@@ -235,7 +246,7 @@ export async function upsertFromFullBreakdown(
   if (!monthlyBreakdown || Object.keys(monthlyBreakdown).length === 0) return nothing;
 
   let ownedByNewer: string[] = [];
-  const fileMonthCount = Object.keys(monthlyBreakdown).length;
+  const fileBreakdown = monthlyBreakdown;
   if (sourceFileId) {
     const [source] = await database
       .select({ status: uploadedFile.processingStatus, createdAt: uploadedFile.createdAt })
@@ -270,10 +281,15 @@ export async function upsertFromFullBreakdown(
   const skipped: number[] = [];
   const merged: number[] = [];
   const monthsChanged: string[] = [];
-  // null = flag every supplier. A month of the file that stays out of the
-  // archive can still reach a session through its uploaded-file fallback.
-  let suppliersChanged: Set<string> | null =
-    Object.keys(monthlyBreakdown).length === fileMonthCount ? new Set() : null;
+  // null = flag every supplier. Starts from what changed in the file itself,
+  // which a session reads when the archive has nothing for its supplier; for the
+  // same reason a month of the file that stays out of the archive flags all.
+  const fileChange =
+    opts?.edit?.after.monthlyBreakdown === fileBreakdown &&
+    Object.keys(monthlyBreakdown).length === Object.keys(fileBreakdown).length
+      ? changedFileSuppliers(opts.edit.before, opts.edit.after)
+      : null;
+  let suppliersChanged = fileChange && new Set(fileChange);
 
   for (const [year, yearBreakdown] of byYear) {
     const yearSupplierMatches =
@@ -297,7 +313,6 @@ export async function upsertFromFullBreakdown(
       }
     }
     monthsChanged.push(...result.changedMonths);
-    if (result.changedMonths.length === 0) continue;
     if (!result.changedSuppliers) suppliersChanged = null;
     for (const id of result.changedSuppliers ?? []) suppliersChanged?.add(id);
   }
