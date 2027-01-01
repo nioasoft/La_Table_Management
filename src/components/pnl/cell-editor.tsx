@@ -50,7 +50,13 @@ export function CellEditor({ companyId, accountKey, month, cell, sign, onDone }:
     } else setAmount(text);
   };
   const isChanged = (mode === "final" ? typedAmount(amount) !== savedAmount : result !== null) || note.trim() !== (cell.note ?? "");
-  const isFlagged = cell.mark === "missing" || cell.mark === "jump";
+  const isFlagged = cell.mark === "missing" || cell.mark === "jump" || cell.mark === "offRent";
+  const { rent } = cell;
+  const fillRent = (expected: number) => {
+    setMode("final");
+    setAmount(String(expected));
+    if (note.trim() === "") setNote(pnlCopy.rentUsedNote);
+  };
   const submit = (change: { amount: number | null; checked: boolean; problem?: boolean; note: string }) => {
     const parsed = pnlCellSchema.safeParse({
       accountKey,
@@ -111,6 +117,11 @@ export function CellEditor({ companyId, accountKey, month, cell, sign, onDone }:
           </p>
         )}
         <p className="text-xs text-muted-foreground">{pnlCopy.cellAmountHint(formatExact(cell.ledger))}</p>
+        {rent && rent.expected !== cell.ledger && (
+          <Button type="button" size="sm" variant="link" className="h-auto p-0" onClick={() => fillRent(rent.expected)}>
+            {pnlCopy.rentUse}
+          </Button>
+        )}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="pnl-cell-note">{pnlCopy.cellNote}</Label>

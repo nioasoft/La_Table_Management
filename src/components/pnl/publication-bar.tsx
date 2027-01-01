@@ -31,7 +31,7 @@ interface PublicationBarProps {
 function openEnds(report: PnlReportDto): string[] {
   const column = report.columns.findIndex((c) => c.key === report.month);
   const marks = report.sections.flatMap((s) => s.accounts.map((a) => a.cells[column].mark));
-  const flags = marks.filter((m) => m === "missing" || m === "jump").length;
+  const flags = marks.filter((m) => m === "missing" || m === "jump" || m === "offRent").length;
   return [
     ...(flags > 0 ? [pnlCopy.openFlags(flags)] : []),
     ...(report.sections.some((s) => s.kind === "unassigned") ? [pnlCopy.openUnassigned] : []),

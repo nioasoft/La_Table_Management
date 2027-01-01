@@ -20,6 +20,7 @@ import { HASHAVSHEVET_SEND_STATUSES } from "@/lib/hashavshevet/types";
 import type { RefreshSummary } from "@/lib/pnl/refresh";
 import type { PnlMovementRow } from "@/data-access/pnl";
 import type { PnlReport } from "@/lib/pnl/build-report";
+import type { RentPart } from "@/lib/pnl/rent";
 
 // ============================================================================
 // ENUMS
@@ -4664,6 +4665,27 @@ export const pnlSectionTarget = pgTable(
   (table) => [
     primaryKey({ name: "pnl_section_target_pk", columns: [table.companyId, table.sectionId] }),
     check("pnl_section_target_share_check", sql`${table.maxShare} > 0 AND ${table.maxShare} <= 1`),
+  ],
+);
+
+/** A lease's terms: what a rent account should come to, from a month until the account's next rule. */
+export const pnlRentRule = pgTable(
+  "pnl_rent_rule",
+  {
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    accountKey: text("account_key").notNull(),
+    fromMonth: text("from_month").notNull(),
+    /** Added up. Validated by pnlRentRuleSchema on the way in. */
+    parts: jsonb("parts").$type<RentPart[]>().notNull(),
+    fillMissing: boolean("fill_missing").default(false).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    primaryKey({ name: "pnl_rent_rule_pk", columns: [table.companyId, table.accountKey, table.fromMonth] }),
+    check("pnl_rent_rule_month_check", sql`${table.fromMonth} ~ '^\\d{4}-(0[1-9]|1[0-2])$'`),
   ],
 );
 

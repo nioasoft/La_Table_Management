@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { EmptyBlock, QueryBoundary } from "@/components/hashavshevet/query-boundary";
 import { AccountsCard } from "@/components/pnl/accounts-card";
+import { RentCard } from "@/components/pnl/rent-card";
 import { SortCodesCard } from "@/components/pnl/sort-codes-card";
 import { TargetsCard } from "@/components/pnl/targets-card";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,8 @@ export default function PnlSettingsPage() {
   const { companyId } = useParams<{ companyId: string }>();
   const reportQuery = new URLSearchParams({ ...Object.fromEntries(useSearchParams()), company: companyId });
   const settings = usePnlSettings(companyId);
-  const company = usePnlCompanies().data?.companies.find((c) => c.id === companyId);
+  const companies = usePnlCompanies().data;
+  const company = companies?.companies.find((c) => c.id === companyId);
   const save = useSavePnlSetting(companyId);
 
   const onSave = (patch: PnlSettingsPatch) =>
@@ -28,6 +30,19 @@ export default function PnlSettingsPage() {
       onSuccess: () => toast.success(pnlCopy.saved),
       onError: (err) => toast.error(err.message),
     });
+
+  /** true = saved. */
+  const onSaveRent = (patch: PnlSettingsPatch): Promise<boolean> =>
+    save.mutateAsync(patch).then(
+      () => {
+        toast.success(pnlCopy.saved);
+        return true;
+      },
+      (err: Error) => {
+        toast.error(err.message);
+        return false;
+      }
+    );
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
@@ -53,6 +68,7 @@ export default function PnlSettingsPage() {
         {settings.data && (
           <div className="space-y-6">
             <TargetsCard settings={settings.data} onSave={onSave} />
+            {companies && <RentCard settings={settings.data} defaultMonth={companies.defaultMonth} saving={save.isPending} onSave={onSaveRent} />}
             <SortCodesCard settings={settings.data} saving={save.isPending} onSave={onSave} />
             <AccountsCard settings={settings.data} saving={save.isPending} onSave={onSave} />
           </div>

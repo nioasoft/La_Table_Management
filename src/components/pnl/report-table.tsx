@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 import { AccountSearch } from "./account-search";
 import { AmountCells, LINE, MONTH_END, MONTH_START, STICKY, type OpenCell } from "./amount-cells";
-import { MarkLegend, VIEWER_MARKS } from "./cell-mark";
+import { legendMarks, MarkLegend } from "./cell-mark";
 import { ReviewBar } from "./review-bar";
 import { accountRowId, groupRowId, SectionRows } from "./section-rows";
 
@@ -162,7 +162,7 @@ export function ReportTable({ companyId, report, canEdit, outsideChecks, approve
       )}
       <ReviewBar companyId={companyId} canEdit={canEdit} isViewer={approvedMonth !== undefined} report={report} onPick={pick} onDone={done} />
       <div className={cn(approvedMonth && PHONE_LAST)}>
-        <MarkLegend marks={approvedMonth ? VIEWER_MARKS : undefined} />
+        <MarkLegend marks={legendMarks(report, approvedMonth !== undefined)} />
       </div>
       <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2", approvedMonth && PHONE_LAST)}>
         <Button type="button" size="sm" variant="outline" disabled={isAllClosed} onClick={closeAll}>
