@@ -554,6 +554,105 @@ export async function getCommissionReportData(
   };
 }
 
+/** The commission report without its detail rows. */
+export type CommissionReportOverview = Omit<CommissionReportData, "details">;
+
+/** Only the detail fields the report page reads. */
+export type CommissionReportDetailRow = Pick<
+  CommissionWithDetails,
+  | "id"
+  | "supplierName"
+  | "franchiseeName"
+  | "brandNameHe"
+  | "periodStartDate"
+  | "periodEndDate"
+  | "grossAmount"
+  | "commissionAmount"
+  | "commissionRate"
+  | "status"
+>;
+
+/** Same row selection as getCommissionsWithDetails. */
+function commissionReportConditions(filters: CommissionReportFilters) {
+  return and(
+    eq(supplier.isHidden, false),
+    filters.startDate ? gte(commission.periodStartDate, filters.startDate) : undefined,
+    filters.endDate ? lte(commission.periodEndDate, filters.endDate) : undefined,
+    filters.supplierId ? eq(commission.supplierId, filters.supplierId) : undefined,
+    filters.status ? eq(commission.status, filters.status as Commission["status"]) : undefined,
+    filters.brandId ? eq(franchisee.brandId, filters.brandId) : undefined
+  );
+}
+
+/**
+ * Same summary and groups as getCommissionReportData, with the totals computed
+ * in SQL so the detail rows never leave the database.
+ */
+export async function getCommissionReportOverview(
+  filters: CommissionReportFilters
+): Promise<CommissionReportOverview> {
+  const [[totals], byBrand, byPeriod, bySupplier] = await Promise.all([
+    database
+      .select({
+        totalCommissions: sql<number>`count(*)::int`,
+        totalGrossAmount: sql<string>`coalesce(sum(${commission.grossAmount}), 0)`,
+        totalNetAmount: sql<string>`coalesce(sum(${commission.netAmount}), 0)`,
+        totalCommissionAmount: sql<string>`coalesce(sum(${commission.commissionAmount}), 0)`,
+        avgCommissionRate: sql<string>`coalesce(avg(${commission.commissionRate}), 0)`,
+        startDate: sql<string | null>`min(${commission.periodStartDate})::text`,
+        endDate: sql<string | null>`max(${commission.periodEndDate})::text`,
+      })
+      .from(commission)
+      .innerJoin(supplier, eq(commission.supplierId, supplier.id))
+      .innerJoin(franchisee, eq(commission.franchiseeId, franchisee.id))
+      .innerJoin(brand, eq(franchisee.brandId, brand.id))
+      .where(commissionReportConditions(filters)),
+    getCommissionSummaryByBrand(filters),
+    getCommissionSummaryByPeriod(filters),
+    getCommissionSummaryBySupplier(filters),
+  ]);
+
+  return {
+    summary: {
+      totalCommissions: totals.totalCommissions,
+      totalGrossAmount: Number(totals.totalGrossAmount),
+      totalNetAmount: Number(totals.totalNetAmount),
+      totalCommissionAmount: Number(totals.totalCommissionAmount),
+      avgCommissionRate: Number(totals.avgCommissionRate),
+      periodRange: { startDate: totals.startDate, endDate: totals.endDate },
+      generatedAt: new Date().toISOString(),
+    },
+    byBrand,
+    byPeriod,
+    bySupplier,
+  };
+}
+
+/** Same rows and order as getCommissionReportData's details, trimmed. */
+export async function getCommissionReportDetailRows(
+  filters: CommissionReportFilters
+): Promise<CommissionReportDetailRow[]> {
+  return database
+    .select({
+      id: commission.id,
+      supplierName: supplier.name,
+      franchiseeName: franchisee.name,
+      brandNameHe: brand.nameHe,
+      periodStartDate: commission.periodStartDate,
+      periodEndDate: commission.periodEndDate,
+      grossAmount: commission.grossAmount,
+      commissionAmount: commission.commissionAmount,
+      commissionRate: commission.commissionRate,
+      status: commission.status,
+    })
+    .from(commission)
+    .innerJoin(supplier, eq(commission.supplierId, supplier.id))
+    .innerJoin(franchisee, eq(commission.franchiseeId, franchisee.id))
+    .innerJoin(brand, eq(franchisee.brandId, brand.id))
+    .where(commissionReportConditions(filters))
+    .orderBy(desc(commission.periodStartDate), asc(supplier.name), asc(franchisee.name));
+}
+
 /**
  * Get all brands for filter dropdown
  */
