@@ -184,40 +184,6 @@ export function changedMonths(
     .sort();
 }
 
-/** supplierId → its amounts, in order. Equal lists give the same total to the last bit. */
-const amountsBySupplier = (entries: MonthlyBreakdownEntry[]): Map<string, string> => {
-  const amounts = new Map<string, string>();
-  for (const { supplierId, amount } of entries) {
-    if (supplierId) amounts.set(supplierId, `${amounts.get(supplierId) ?? ""}|${amount}`);
-  }
-  return amounts;
-};
-
-/**
- * Suppliers whose entries in `months` differ between `before` and `after`, or
- * null when a month is missing on either side: the caller must then treat EVERY
- * supplier as changed, because a missed rebuild leaves wrong money on screen.
- *
- * Entries with no supplier are ignored, which is only safe together with
- * changedFileSuppliers: a session can also read a file's supplierMatches.
- */
-export function changedSupplierIds(
-  before: MonthlyBreakdown | undefined,
-  after: MonthlyBreakdown,
-  months: string[]
-): string[] | null {
-  const changed = new Set<string>();
-  for (const month of months) {
-    if (!before?.[month] || !after[month]) return null;
-    const old = amountsBySupplier(before[month]);
-    const now = amountsBySupplier(after[month]);
-    for (const id of new Set([...old.keys(), ...now.keys()])) {
-      if (old.get(id) !== now.get(id)) changed.add(id);
-    }
-  }
-  return [...changed];
-}
-
 /**
  * Collapse a sorted list of "YYYY-MM" keys into [firstMonth, lastMonth] runs of
  * consecutive months. ["2026-01","2026-04","2026-05"] → [[01,01],[04,05]].

@@ -5,12 +5,17 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ rows: new Map<unknown, unknown[]>() }));
+const state = vi.hoisted(() => ({
+  rows: new Map<unknown, unknown[]>(),
+  /** Overrides what one update returns. */
+  updates: [] as unknown[][],
+}));
 
 vi.mock("@/db", () => {
   const chain = (rows: unknown[]) => {
     const query = Object.assign(Promise.resolve(rows), {
       where: () => query,
+      innerJoin: () => query,
       orderBy: () => query,
       limit: () => query,
       values: () => query,
@@ -23,7 +28,7 @@ vi.mock("@/db", () => {
     select: () => ({ from: byTable }),
     insert: () => chain([{ id: "new", staleAt: null }]),
     // Only the archiving update's RETURNING is read: the source's stale_at.
-    update: (table: unknown) => ({ set: () => byTable(table) }),
+    update: (table: unknown) => ({ set: () => (state.updates.length ? chain(state.updates.shift()!) : byTable(table)) }),
     transaction: (fn: (tx: unknown) => unknown) => fn(database),
   };
   return { database };
@@ -33,7 +38,7 @@ vi.mock("@/data-access/reconciliation-run-slot", () => ({ reserveRunNumber: asyn
 
 import { franchiseeBkmvYear, reconciliationSession, supplier, supplierBrand, supplierFileUpload } from "@/db/schema";
 import type { YearRowsCache } from "@/data-access/franchisee-bkmv-year";
-import { rebuildReconciliationSession } from "@/data-access/reconciliation-v2";
+import { markFranchiseeSessionsStale, rebuildReconciliationSession } from "@/data-access/reconciliation-v2";
 
 const MINUTE = 60_000;
 const ago = (ms: number) => new Date(Date.now() - ms);
@@ -45,6 +50,7 @@ const changedAt = (staleAt: Date) =>
 
 beforeEach(() => {
   state.rows.clear();
+  state.updates.length = 0;
   state.rows.set(supplier, [{ id: "a", name: "ספק", code: "A", vatExempt: false, fileMapping: null }]);
   state.rows.set(supplierBrand, [{ brandId: "b" }]);
   state.rows.set(supplierFileUpload, [
@@ -72,5 +78,17 @@ describe("rebuildReconciliationSession with shared year rows", () => {
     changedAt(ago(1 * MINUTE));
     expect(await staleAfterRebuild()).toBeNull();
     expect(await staleAfterRebuild(new Map())).toBeNull();
+  });
+});
+
+describe("markFranchiseeSessionsStale", () => {
+  it("flags the new run when a rebuild replaced a session while it was flagging", async () => {
+    // s2 was archived between the read and the update; the next read finds its new run.
+    state.updates.push([{ id: "s1" }], [{ id: "s2-new" }]);
+    const reads = [[{ id: "s1" }, { id: "s2" }], [{ id: "s1" }, { id: "s2-new" }]];
+    vi.spyOn(state.rows, "get").mockImplementation(() => reads.shift() ?? []);
+    expect(await markFranchiseeSessionsStale("f1", "2026-01-01", "2026-03-31")).toBe(2);
+    expect(reads).toHaveLength(0);
+    vi.restoreAllMocks();
   });
 });

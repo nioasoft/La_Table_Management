@@ -83,23 +83,21 @@ export async function getLiveBkmvFileMonths(
  * Flag active reconciliation sessions stale for months whose franchisee-side
  * data changed — grouped into consecutive runs so an edit touching Jan and Jul
  * doesn't drag Feb–Jun along. Best-effort; dynamic import avoids a cycle with
- * reconciliation-v2. `supplierIds` limits it to those suppliers' sessions; leave
- * it out unless it is certain no other supplier changed.
+ * reconciliation-v2.
  */
 export async function flagSessionsStaleForMonths(
   franchiseeId: string,
-  changed: string[],
-  supplierIds?: string[]
+  changed: string[]
 ): Promise<void> {
   const months = [...new Set(changed.filter((k) => /^\d{4}-\d{2}$/.test(k)))].sort();
-  if (months.length === 0 || supplierIds?.length === 0) return;
+  if (months.length === 0) return;
   try {
     const { markFranchiseeSessionsStale } = await import("@/data-access/reconciliation-v2");
     for (const [first, last] of groupIntoConsecutiveRuns(months)) {
       const [ey, em] = last.split("-").map(Number);
       // new Date(year, month, 0).getDate() → last day of that 1-indexed month
       const periodEnd = `${last}-${String(new Date(ey, em, 0).getDate()).padStart(2, "0")}`;
-      await markFranchiseeSessionsStale(franchiseeId, `${first}-01`, periodEnd, supplierIds);
+      await markFranchiseeSessionsStale(franchiseeId, `${first}-01`, periodEnd);
     }
   } catch (staleErr) {
     console.error("Failed to flag reconciliation sessions stale after BKMV archive change:", staleErr);

@@ -277,7 +277,7 @@ export async function PATCH(
     );
 
     // Re-archive to year-based BKMV table with updated matches
-    const supersededMonths = await rearchiveFile(file, updatedResult, processingResult);
+    const supersededMonths = await rearchiveFile(file, updatedResult);
 
     // Optionally add as alias to the supplier.
     // Isolated in try/catch so a failure here doesn't roll back the match update above.
@@ -557,13 +557,10 @@ async function handleSmallSupplierMarking(
  * would roll its data back) and flags reconciliation sessions overlapping the
  * actually-changed months stale ("בנה מחדש"). Best-effort: the file edit itself
  * is already saved. Returns the months a newer file kept.
- * `before`, the result this edit replaced, limits the flagging to the suppliers
- * it touched; without it every supplier is flagged.
  */
 async function rearchiveFile(
   file: { id: string; franchiseeId: string | null },
-  result: BkmvProcessingResult,
-  before?: BkmvProcessingResult
+  result: BkmvProcessingResult
 ): Promise<string[]> {
   if (!file.franchiseeId || !result.monthlyBreakdown) return [];
   try {
@@ -572,8 +569,7 @@ async function rearchiveFile(
       file.franchiseeId,
       result.monthlyBreakdown,
       result.supplierMatches,
-      file.id,
-      before && { edit: { before, after: result } }
+      file.id
     );
     return ownedByNewer;
   } catch (yearError) {

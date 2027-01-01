@@ -15,7 +15,7 @@
  * Pure — the DB side lives in src/data-access/bkmv-archive-ownership.ts.
  */
 import type { MonthlyBreakdown, MonthlyBreakdownEntry } from './types';
-import { changedSupplierIds, trustedSupplierId } from './monthly-breakdown';
+import { trustedSupplierId } from './monthly-breakdown';
 
 /**
  * A newer file's month replaces the owner's only with at least this share of
@@ -95,52 +95,6 @@ export function withTrustedSupplierIds(
       })),
     ])
   );
-}
-
-/** The parts of a file's processing result a reconciliation session can read. */
-export interface FileSupplierData {
-  monthlyBreakdown?: MonthlyBreakdown;
-  supplierMatches: Array<ArchiveSourceFile['supplierMatches'][number] & { amount: number }>;
-}
-
-/** True when the breakdown and the matches link every name to the same supplier. */
-function linksInSync({ monthlyBreakdown, supplierMatches }: FileSupplierData): boolean {
-  if (!monthlyBreakdown || !supplierMatches) return false;
-  const entries = Object.values(monthlyBreakdown).flat();
-  const expected = Object.values(withTrustedSupplierIds(monthlyBreakdown, supplierMatches)).flat();
-  if (entries.some((e, i) => e.supplierId !== expected[i].supplierId)) return false;
-  const linked = new Set(entries.map((e) => `${e.supplierId}|${e.supplierName}`));
-  return supplierMatches.every((m) => {
-    const id = trustedSupplierId(m);
-    return !id || linked.has(`${id}|${m.bkmvName}`);
-  });
-}
-
-/**
- * Suppliers whose amount an edit changed in the file itself, or null (= treat
- * every supplier as changed) when either version's links are out of sync.
- *
- * A session falls back to the file when the archive has nothing for its
- * supplier, and there it reads supplierMatches too. So a name matched in
- * supplierMatches but unlinked in the breakdown still puts money in a session.
- */
-export function changedFileSuppliers(
-  before: FileSupplierData,
-  after: FileSupplierData
-): string[] | null {
-  if (!linksInSync(before) || !linksInSync(after)) return null;
-  const withMatches = (file: FileSupplierData): MonthlyBreakdown => ({
-    ...file.monthlyBreakdown,
-    matches: file.supplierMatches.map((m) => ({
-      supplierId: trustedSupplierId(m),
-      supplierName: m.bkmvName,
-      amount: m.amount,
-      transactionCount: 0,
-    })),
-  });
-  const old = withMatches(before);
-  const now = withMatches(after);
-  return changedSupplierIds(old, now, Object.keys({ ...old, ...now }));
 }
 
 /**

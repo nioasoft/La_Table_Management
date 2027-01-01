@@ -77,7 +77,6 @@ export {
   getBankCreditsForPeriod,
   mergeMonthlyBreakdown,
   changedMonths,
-  changedSupplierIds,
   groupIntoConsecutiveRuns,
   groupMonthlyBreakdownByYear,
   aggregateSupplierMatchesFromBreakdown,
@@ -90,10 +89,9 @@ export {
   monthTxnCounts,
   archiveMonthOwners,
   withTrustedSupplierIds,
-  changedFileSuppliers,
   canonicalArchiveMonths,
 } from './archive-ownership';
-export type { ArchiveSourceFile, ArchiveFileMonths, FileSupplierData } from './archive-ownership';
+export type { ArchiveSourceFile, ArchiveFileMonths } from './archive-ownership';
 
 // Formatters
 export { formatAmount } from './formatters';

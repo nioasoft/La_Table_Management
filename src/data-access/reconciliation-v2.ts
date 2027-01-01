@@ -1071,42 +1071,49 @@ export async function markSupplierSessionsStale(
  * Flag active reconciliation sessions stale because a franchisee's BKMV data
  * changed — limited to sessions whose period overlaps AND that actually contain
  * a comparison row for this franchisee — then auto-rebuild the safe ones like
- * markSupplierSessionsStale. Called after a BKMV upsert/approve. Without
- * `supplierIds` every supplier's sessions are flagged.
+ * markSupplierSessionsStale. Called after a BKMV upsert/approve.
  * Returns how many sessions were flagged.
  */
 export async function markFranchiseeSessionsStale(
   franchiseeId: string,
   periodStart: string,
-  periodEnd: string,
-  supplierIds?: string[]
+  periodEnd: string
 ): Promise<number> {
-  const sessions = await database
-    .select({ id: reconciliationSession.id })
-    .from(reconciliationSession)
-    .innerJoin(
-      reconciliationComparison,
-      eq(reconciliationComparison.sessionId, reconciliationSession.id)
-    )
-    .where(
-      and(
-        isNull(reconciliationSession.archivedAt),
-        eq(reconciliationComparison.franchiseeId, franchiseeId),
-        supplierIds ? inArray(reconciliationSession.supplierId, supplierIds) : undefined,
-        lte(reconciliationSession.periodStartDate, periodEnd),
-        gte(reconciliationSession.periodEndDate, periodStart)
+  // A rebuild can replace a session between our read and our update. Its new run
+  // may hold the old amounts, so look again until every session we found was
+  // still the active one when we flagged it.
+  const flagged = new Set<string>();
+  for (;;) {
+    const sessions = await database
+      .select({ id: reconciliationSession.id })
+      .from(reconciliationSession)
+      .innerJoin(
+        reconciliationComparison,
+        eq(reconciliationComparison.sessionId, reconciliationSession.id)
       )
-    );
+      .where(
+        and(
+          isNull(reconciliationSession.archivedAt),
+          eq(reconciliationComparison.franchiseeId, franchiseeId),
+          lte(reconciliationSession.periodStartDate, periodEnd),
+          gte(reconciliationSession.periodEndDate, periodStart)
+        )
+      );
 
-  const ids = [...new Set(sessions.map((s) => s.id))];
-  if (ids.length === 0) return 0;
+    const ids = [...new Set(sessions.map((s) => s.id))].filter((id) => !flagged.has(id));
+    if (ids.length === 0) break;
 
-  await database
-    .update(reconciliationSession)
-    .set({ staleAt: new Date(), updatedAt: new Date() })
-    .where(inArray(reconciliationSession.id, ids));
-  await scheduleRebuildOf(ids, undefined);
-  return ids.length;
+    const updated = await database
+      .update(reconciliationSession)
+      .set({ staleAt: new Date(), updatedAt: new Date() })
+      .where(and(inArray(reconciliationSession.id, ids), isNull(reconciliationSession.archivedAt)))
+      .returning({ id: reconciliationSession.id });
+    for (const { id } of updated) flagged.add(id);
+    if (updated.length === ids.length) break;
+  }
+
+  await scheduleRebuildOf([...flagged], undefined);
+  return flagged.size;
 }
 
 /** Dynamic import: reconciliation-auto-rebuild imports this module. */

@@ -15,7 +15,6 @@ import { eq, and, gte, lte, inArray, sql } from "drizzle-orm";
 import { getLiveBkmvFileMonths, flagSessionsStaleForMonths } from "@/data-access/bkmv-archive-ownership";
 import {
   type BankCredit,
-  type FileSupplierData,
   type MonthlyBreakdown,
   groupMonthlyBreakdownByYear,
   aggregateSupplierMatchesFromBreakdown,
@@ -23,8 +22,6 @@ import {
   getBankCreditsForPeriod,
   mergeMonthlyBreakdown,
   changedMonths,
-  changedSupplierIds,
-  changedFileSuppliers,
   archiveMonthOwners,
   monthTxnCounts,
 } from "@/lib/bkmvdata-parser";
@@ -44,8 +41,6 @@ interface UpsertResult {
   record?: FranchiseeBkmvYear;
   /** Month keys ("YYYY-MM") whose data actually differs from what was stored. */
   changedMonths: string[];
-  /** Suppliers whose amount differs in those months; null = can't tell, assume all. */
-  changedSuppliers: string[] | null;
 }
 
 /**
@@ -78,24 +73,8 @@ export async function upsertBkmvYearData(
   sourceFileId: string | null,
   opts?: { forceOverwrite?: boolean }
 ): Promise<UpsertResult> {
-  return database.transaction((tx) =>
-    upsertBkmvYearDataIn(tx, franchiseeId, year, monthlyBreakdown, supplierMatches, sourceFileId, opts)
-  );
-}
-
-async function upsertBkmvYearDataIn(
-  tx: Parameters<Parameters<typeof database.transaction>[0]>[0],
-  franchiseeId: string,
-  year: number,
-  monthlyBreakdown: MonthlyBreakdown,
-  supplierMatches: SupplierMatchEntry[] | null,
-  sourceFileId: string | null,
-  opts?: { forceOverwrite?: boolean }
-): Promise<UpsertResult> {
-  // Check if year already exists and is complete. Locked: with two edits at
-  // once, the second must diff against what the first wrote, or the first
-  // one's supplier is overwritten without being reported as changed.
-  const existing = await tx
+  // Check if year already exists and is complete
+  const existing = await database
     .select()
     .from(franchiseeBkmvYear)
     .where(
@@ -104,8 +83,7 @@ async function upsertBkmvYearDataIn(
         eq(franchiseeBkmvYear.year, year)
       )
     )
-    .limit(1)
-    .for("update");
+    .limit(1);
 
   // Which months this upload actually changes — computed against the stored
   // data BEFORE merging. Callers use it to avoid reacting to the months a
@@ -120,13 +98,6 @@ async function upsertBkmvYearDataIn(
     }
     monthsChanged.sort();
   }
-
-  // Every supplier's comparison row links to the year's latest source file, so
-  // a different file changes all of them even where the amounts are equal.
-  const sameSource = !!sourceFileId && existing[0]?.latestSourceFileId === sourceFileId;
-  const changedSuppliers = sameSource
-    ? changedSupplierIds(existingBreakdown, monthlyBreakdown, monthsChanged)
-    : null;
 
   // If year exists: merge new months into existing data (last-write-wins)
   // forceOverwrite = true means full replacement (no merge)
@@ -153,7 +124,7 @@ async function upsertBkmvYearDataIn(
 
   if (existing.length > 0) {
     // Update existing record
-    const [updated] = await tx
+    const [updated] = await database
       .update(franchiseeBkmvYear)
       .set({
         monthlyBreakdown: sql`${JSON.stringify(monthlyBreakdown)}::jsonb`,
@@ -175,11 +146,10 @@ async function upsertBkmvYearDataIn(
       merged: existing.length > 0,
       record: updated,
       changedMonths: monthsChanged,
-      changedSuppliers,
     };
   } else {
     // Insert new record
-    const [inserted] = await tx
+    const [inserted] = await database
       .insert(franchiseeBkmvYear)
       .values({
         id,
@@ -204,7 +174,6 @@ async function upsertBkmvYearDataIn(
       merged: false,
       record: inserted,
       changedMonths: monthsChanged,
-      changedSuppliers,
     };
   }
 }
@@ -219,22 +188,13 @@ async function upsertBkmvYearDataIn(
  * one, and months a NEWER live file owns stay with it (`ownedByNewer`).
  * Before this, a stray month or an older file overwrote whole archive months
  * (קינג קונג רעננה Sep 2025: ₪4.26M → ₪3,835 from a 2026 file).
- *
- * Every supplier's session is flagged stale, unless the caller passes `edit`:
- * the source file's stored result before and after this edit. Pass it only when
- * nothing else about the file changes (its status decides whether sessions read
- * it at all). Even then, any doubt flags every supplier.
  */
 export async function upsertFromFullBreakdown(
   franchiseeId: string,
   monthlyBreakdown: MonthlyBreakdown | undefined,
   supplierMatches: SupplierMatchEntry[] | null,
   sourceFileId: string | null,
-  opts?: {
-    forceOverwrite?: boolean;
-    skipStaleMarking?: boolean;
-    edit?: { before: FileSupplierData; after: FileSupplierData };
-  }
+  opts?: { forceOverwrite?: boolean; skipStaleMarking?: boolean }
 ): Promise<{
   updated: number[];
   skipped: number[];
@@ -246,7 +206,6 @@ export async function upsertFromFullBreakdown(
   if (!monthlyBreakdown || Object.keys(monthlyBreakdown).length === 0) return nothing;
 
   let ownedByNewer: string[] = [];
-  const fileBreakdown = monthlyBreakdown;
   if (sourceFileId) {
     const [source] = await database
       .select({ status: uploadedFile.processingStatus, createdAt: uploadedFile.createdAt })
@@ -281,15 +240,6 @@ export async function upsertFromFullBreakdown(
   const skipped: number[] = [];
   const merged: number[] = [];
   const monthsChanged: string[] = [];
-  // null = flag every supplier. Starts from what changed in the file itself,
-  // which a session reads when the archive has nothing for its supplier; for the
-  // same reason a month of the file that stays out of the archive flags all.
-  const fileChange =
-    opts?.edit?.after.monthlyBreakdown === fileBreakdown &&
-    Object.keys(monthlyBreakdown).length === Object.keys(fileBreakdown).length
-      ? changedFileSuppliers(opts.edit.before, opts.edit.after)
-      : null;
-  let suppliersChanged = fileChange && new Set(fileChange);
 
   for (const [year, yearBreakdown] of byYear) {
     const yearSupplierMatches =
@@ -313,8 +263,6 @@ export async function upsertFromFullBreakdown(
       }
     }
     monthsChanged.push(...result.changedMonths);
-    if (!result.changedSuppliers) suppliersChanged = null;
-    for (const id of result.changedSuppliers ?? []) suppliersChanged?.add(id);
   }
 
   // A franchisee's BKMV data just changed — any active reconciliation session
@@ -331,13 +279,7 @@ export async function upsertFromFullBreakdown(
   const months = [
     ...new Set(monthsChanged.filter((k) => /^\d{4}-\d{2}$/.test(k))),
   ].sort();
-  if (!opts?.skipStaleMarking) {
-    await flagSessionsStaleForMonths(
-      franchiseeId,
-      months,
-      suppliersChanged ? [...suppliersChanged] : undefined
-    );
-  }
+  if (!opts?.skipStaleMarking) await flagSessionsStaleForMonths(franchiseeId, months);
 
   return { updated, skipped, merged, changedMonths: months, ownedByNewer };
 }
