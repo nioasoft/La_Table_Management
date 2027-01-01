@@ -6,9 +6,9 @@ import type { AgingKind, SupplierRule } from "./types";
 /** Every Hebrew string of the three agings (screens, sync errors, email subjects). */
 export const agingCopy = {
   titles: {
-    customers: "גיול לקוחות",
-    suppliers: "גיול ספקים",
-    intercompany: "גיול בין-חברתי",
+    customers: "גיול לקוחות (100)",
+    suppliers: "גיול ספקים (200)",
+    intercompany: "גיול בין-חברתי (250)",
   } satisfies Record<AgingKind, string>,
   subtitles: {
     customers:

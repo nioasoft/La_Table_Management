@@ -3334,7 +3334,7 @@ export const he = {
       hashavshevetExport: "ייצוא לחשבשבת",
       hashavshevetSends: "שליחות לחשבשבת",
       hashavshevetSettings: "הגדרות חשבשבת",
-      debtAging: "גיול חובות עמלות רשת",
+      debtAging: "גיול חובות עמלות רשת (102)",
       pnl: "רווח והפסד",
       generalReports: "דוחות כלליים",
 
