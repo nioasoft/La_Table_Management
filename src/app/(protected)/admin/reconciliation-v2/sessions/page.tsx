@@ -34,6 +34,7 @@ import { format } from "date-fns";
 import { he } from "date-fns/locale";
 import { toast } from "sonner";
 import { ReportPeriodSelector } from "@/components/reports/report-period-selector";
+import { getTablePage, TablePager } from "@/components/table-pager";
 import { getPeriodByKey } from "@/lib/settlement-periods";
 import { formatDateAsLocal, periodInRange } from "@/lib/date-utils";
 import { matchesSearch } from "@/lib/text-search";
@@ -88,14 +89,32 @@ export default function SessionsListPage() {
   const fromDate = searchParams.get("from") ?? "";
   const toDate = searchParams.get("to") ?? "";
 
+  // Page of each table. Mirrored to the URL so Back from a session returns to the
+  // same rows; state, like the search text, so a new filter never shows an old page.
+  const [pages, setPages] = useState({
+    page: Number(searchParams.get("page")),
+    missingPage: Number(searchParams.get("missingPage")),
+  });
+  const resetPages = (params: URLSearchParams) => {
+    setPages({ page: 1, missingPage: 1 });
+    params.delete("page");
+    params.delete("missingPage");
+  };
+
   const setFilters = (patch: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(patch)) {
       if (value) params.set(key, value);
       else params.delete(key);
     }
+    resetPages(params);
     const query = params.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
+
+  const replaceUrl = (params: URLSearchParams) => {
+    const query = params.toString();
+    window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
   };
 
   // Typed text lives in state so no letter is lost while the URL catches up.
@@ -106,8 +125,16 @@ export default function SessionsListPage() {
     const params = new URLSearchParams(window.location.search);
     if (value.trim()) params.set("q", value);
     else params.delete("q");
-    const query = params.toString();
-    window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
+    resetPages(params);
+    replaceUrl(params);
+  };
+
+  const handlePageChange = (param: keyof typeof pages, page: number) => {
+    setPages((prev) => ({ ...prev, [param]: page }));
+    const params = new URLSearchParams(window.location.search);
+    if (page > 1) params.set(param, String(page));
+    else params.delete(param);
+    replaceUrl(params);
   };
 
   const [buildingKey, setBuildingKey] = useState<string | null>(null);
@@ -160,6 +187,9 @@ export default function SessionsListPage() {
       ),
     [missing, fromDate, toDate, search]
   );
+
+  const { rows: sessionRows, ...sessionsPagination } = getTablePage(visibleSessions, pages.page);
+  const { rows: missingRows, ...missingPagination } = getTablePage(visibleMissing, pages.missingPage);
 
   const handleBuildSession = async (row: (typeof visibleMissing)[number]) => {
     if (!row.periodStartDate || !row.periodEndDate) return;
@@ -338,7 +368,7 @@ export default function SessionsListPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {visibleSessions.map((session) => {
+                {sessionRows.map((session) => {
                   const progress = session.totalFranchisees
                     ? Math.round(((session.approvedCount ?? 0) / session.totalFranchisees) * 100)
                     : 0;
@@ -429,6 +459,12 @@ export default function SessionsListPage() {
               </TableBody>
             </Table>
           )}
+          {!error && (
+            <TablePager
+              {...sessionsPagination}
+              onPageChange={(page) => handlePageChange("page", page)}
+            />
+          )}
         </CardContent>
       </Card>
 
@@ -473,7 +509,7 @@ export default function SessionsListPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {visibleMissing.map((row) => {
+                {missingRows.map((row) => {
                   const hasPeriod = !!(row.periodStartDate && row.periodEndDate);
                   const isBuilding =
                     buildingKey ===
@@ -541,6 +577,12 @@ export default function SessionsListPage() {
                 })}
               </TableBody>
             </Table>
+          )}
+          {!missingError && (
+            <TablePager
+              {...missingPagination}
+              onPageChange={(page) => handlePageChange("missingPage", page)}
+            />
           )}
         </CardContent>
       </Card>
