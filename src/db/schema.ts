@@ -13,10 +13,12 @@ import {
   check,
   bigint,
   primaryKey,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 import type { RoyaltyTier, RoyaltyTierBasis } from "@/lib/royalty";
 import { HASHAVSHEVET_SEND_STATUSES } from "@/lib/hashavshevet/types";
+import type { AgingKind, AgingReportKind, SupplierRule } from "@/lib/agings/types";
 import type { RefreshSummary } from "@/lib/pnl/refresh";
 import type { PnlMovementRow } from "@/data-access/pnl";
 import type { PnlReport } from "@/lib/pnl/build-report";
@@ -4527,6 +4529,179 @@ export const debtReminderLog = pgTable(
 );
 
 export type DebtReminderLog = typeof debtReminderLog.$inferSelect;
+
+// ============================================================================
+// AGINGS of customers (100), suppliers (200) and intercompany (250) accounts
+// (src/lib/agings). Separate from the commission-supplier aging above.
+// ============================================================================
+
+const agingKindIs = (column: AnyPgColumn) => sql`${column} IN ('customers', 'suppliers', 'intercompany')`;
+
+/** One row per company and aging: which sort code to pull, whether it emails, and its last pull. */
+export const agingCompany = pgTable(
+  "aging_company",
+  {
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<AgingKind>().notNull(),
+    sortCode: integer("sort_code").notNull(),
+    /** Customers: reminders to customers. Suppliers: the bookkeeper's report. Unused for intercompany. */
+    sendingEnabled: boolean("sending_enabled").default(false).notNull(),
+    /** Suppliers only: the company's bookkeeper. */
+    reportEmail: text("report_email"),
+    syncedAt: timestamp("synced_at"),
+    syncError: text("sync_error"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    primaryKey({ name: "aging_company_pk", columns: [table.companyId, table.kind] }),
+    check("aging_company_kind_check", agingKindIs(table.kind)),
+  ],
+);
+
+/** Latest snapshot, replaced per company and aging on every successful pull. openAmount > 0 = the account owes the company. */
+export const agingBalance = pgTable(
+  "aging_balance",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<AgingKind>().notNull(),
+    accountKey: text("account_key").notNull(),
+    accountName: text("account_name").notNull(),
+    openAmount: decimal("open_amount", { precision: 14, scale: 2 }).notNull(),
+    oldestOpenDate: date("oldest_open_date").notNull(),
+    oldestReference: text("oldest_reference"),
+    /** Suppliers only: invoices of the last months by value month (YYYY-MM), to tell old debt from new. */
+    recentCredits: jsonb("recent_credits").$type<Record<string, number>>(),
+    syncedAt: timestamp("synced_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_aging_balance_account").on(table.kind, table.companyId, table.accountKey),
+    check("aging_balance_kind_check", agingKindIs(table.kind)),
+  ],
+);
+
+/** What the office set for one Hashavshevet account. Survives every pull. */
+export const agingAccountSetting = pgTable(
+  "aging_account_setting",
+  {
+    companyId: text("company_id")
+      .notNull()
+      .references(() => hashavshevetCompany.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<AgingKind>().notNull(),
+    accountKey: text("account_key").notNull(),
+    /** Customers: the client card of this account. */
+    clientId: text("client_id").references(() => client.id, { onDelete: "set null" }),
+    /** Intercompany: the company this account stands for. */
+    counterCompanyId: text("counter_company_id").references(() => hashavshevetCompany.id, { onDelete: "set null" }),
+    /** Customers without a client card. */
+    email: text("email"),
+    termsDays: integer("terms_days"),
+    paused: boolean("paused").default(false).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    primaryKey({ name: "aging_account_setting_pk", columns: [table.kind, table.companyId, table.accountKey] }),
+    check("aging_account_setting_kind_check", agingKindIs(table.kind)),
+    check("aging_account_setting_terms_check", sql`${table.termsDays} IS NULL OR ${table.termsDays} BETWEEN 0 AND 180`),
+  ],
+);
+
+/** The client card's collection fields. A table of its own, so the client table stays as it is. */
+export const agingClientSetting = pgTable(
+  "aging_client_setting",
+  {
+    clientId: text("client_id")
+      .primaryKey()
+      .references(() => client.id, { onDelete: "cascade" }),
+    /** The client's bookkeeping address; empty = the card's own email. */
+    paymentEmail: text("payment_email"),
+    /** שוטף + this many days; null = read from the card's free-text payment terms. */
+    termsDays: integer("terms_days"),
+    paused: boolean("paused").default(false).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    check("aging_client_setting_terms_check", sql`${table.termsDays} IS NULL OR ${table.termsDays} BETWEEN 0 AND 180`),
+  ],
+);
+
+/** The two internal reports: when they go out, to whom, and the supplier rule. */
+export const agingReportSetting = pgTable(
+  "aging_report_setting",
+  {
+    kind: text("kind").$type<AgingReportKind>().primaryKey(),
+    /** Intercompany only; suppliers are switched on per company. */
+    sendingEnabled: boolean("sending_enabled").default(false).notNull(),
+    /** Comma separated. */
+    reportTo: text("report_to"),
+    reportCc: text("report_cc"),
+    /** 0 = Sunday … 4 = Thursday. */
+    weekday: integer("weekday").default(0).notNull(),
+    supplierRule: text("supplier_rule").$type<SupplierRule>().default("after_payment_day").notNull(),
+    supplierPaymentDay: integer("supplier_payment_day").default(5).notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    check("aging_report_setting_kind_check", sql`${table.kind} IN ('suppliers', 'intercompany')`),
+    check("aging_report_setting_weekday_check", sql`${table.weekday} BETWEEN 0 AND 4`),
+    check("aging_report_setting_rule_check", sql`${table.supplierRule} IN ('after_payment_day', 'previous_month')`),
+    check("aging_report_setting_day_check", sql`${table.supplierPaymentDay} BETWEEN 1 AND 28`),
+  ],
+);
+
+/** One row per customer per day a reminder was attempted; the unique index stops a second one that day. */
+export const agingReminderLog = pgTable(
+  "aging_reminder_log",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    /** "client:<id>" or "account:<companyId>:<accountKey>". */
+    partyKey: text("party_key").notNull(),
+    sentOn: date("sent_on").notNull(),
+    /** "sending" | "sent" | "failed" */
+    status: text("status").notNull(),
+    toEmail: text("to_email").notNull(),
+    totalAmount: decimal("total_amount", { precision: 14, scale: 2 }).notNull(),
+    oldestOpenDate: date("oldest_open_date").notNull(),
+    dueDate: date("due_date").notNull(),
+    details: jsonb("details").$type<Array<{ companyName: string; amount: number; oldestOpenDate: string }>>(),
+    error: text("error"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("uq_aging_reminder_log_party_day").on(table.partyKey, table.sentOn)],
+);
+
+/** One row per internal report sent. `scope` = the company id, or "all" for intercompany. */
+export const agingReportLog = pgTable(
+  "aging_report_log",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    kind: text("kind").$type<AgingReportKind>().notNull(),
+    scope: text("scope").notNull(),
+    sentOn: date("sent_on").notNull(),
+    status: text("status").notNull(),
+    toEmail: text("to_email").notNull(),
+    itemCount: integer("item_count").notNull(),
+    error: text("error"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("uq_aging_report_log_scope_day").on(table.kind, table.scope, table.sentOn)],
+);
 
 // ============================================================================
 // P&L REPORT (src/lib/pnl) - Hashavshevet's layer is replaced on every refresh;

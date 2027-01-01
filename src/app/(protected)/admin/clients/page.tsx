@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { useUrlTab } from "@/hooks/use-url-tab";
+import { ClientPaymentEmail } from "@/components/agings/client-payment-email";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -954,6 +955,8 @@ export default function ClientsPage() {
                 />
               </div>
             </div>
+
+            {editingClient && <ClientPaymentEmail key={editingClient.id} clientId={editingClient.id} />}
 
             {/* Row 3d – Per-brand Hashavshevet item-key overrides */}
             {allBrands && allBrands.length > 0 && (

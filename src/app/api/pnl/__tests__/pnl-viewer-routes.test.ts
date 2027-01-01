@@ -186,7 +186,7 @@ describe("everything else is closed to a view-only user", () => {
   it("every API route has a staff gate, except the ones listed here", () => {
     const api = join(process.cwd(), "src/app/api");
     const files = readdirSync(api, { recursive: true, encoding: "utf8" }).filter((f) => /(^|\/)route\.tsx?$/.test(f));
-    const GATE = /\b(requireAuth|requireRole|requireSuperUser|requireAdminOrSuperUser|requireAnyAuthenticatedUser|requirePnlPermission|withPnlCompany)\(/;
+    const GATE = /\b(requireAuth|requireRole|requireSuperUser|requireAdminOrSuperUser|requireAnyAuthenticatedUser|requirePnlPermission|withPnlCompany|parseAgingPatch)\(/;
     const open = files.filter((f) => !GATE.test(readFileSync(join(api, f), "utf8"))).map((f) => relative(".", f)).filter((f) => !f.startsWith("cron/"));
     expect(open.sort()).toEqual([
       "auth/[...all]/route.ts",

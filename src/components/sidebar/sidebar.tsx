@@ -51,9 +51,12 @@ import {
   Tag,
   Hourglass,
   Send,
+  Truck,
+  ArrowLeftRight,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { he } from "@/lib/translations/he";
+import { agingCopy } from "@/lib/agings/copy";
 import { useSidebar } from "./sidebar-context";
 import type { UserRole } from "@/db/schema";
 import { useState } from "react";
@@ -296,6 +299,21 @@ export function Sidebar({ userRole, userName, userEmail, mobile }: SidebarProps)
                 label: he.sidebar.subNavigation.debtAging,
                 href: "/admin/debt-aging",
                 icon: <Coins className="h-4 w-4" />,
+              },
+              {
+                label: agingCopy.titles.customers,
+                href: "/admin/debt-aging/customers",
+                icon: <Users className="h-4 w-4" />,
+              },
+              {
+                label: agingCopy.titles.suppliers,
+                href: "/admin/debt-aging/suppliers",
+                icon: <Truck className="h-4 w-4" />,
+              },
+              {
+                label: agingCopy.titles.intercompany,
+                href: "/admin/debt-aging/intercompany",
+                icon: <ArrowLeftRight className="h-4 w-4" />,
               },
             ],
           },
