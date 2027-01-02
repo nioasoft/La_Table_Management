@@ -77,6 +77,11 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { useTablePage } from "@/hooks/use-table-page";
+import {
+  VERIFICATION_STATUS_LABELS,
+  filterInvoiceRows,
+  getInvoiceRowSearchText,
+} from "@/lib/invoice-row-search";
 import { useClients } from "@/queries/clients";
 import { useFranchisees } from "@/queries/franchisees";
 import {
@@ -314,6 +319,7 @@ export default function CommissionInvoicesPage() {
   const [selectedFranchiseeId, setSelectedFranchiseeId] = useState<
     string | null
   >(null);
+  const [searchTerm, setSearchTerm] = useState("");
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
 
   const { data: clients } = useClients({ active: true });
@@ -377,32 +383,40 @@ export default function CommissionInvoicesPage() {
     return { invoices, matched, mismatch, missing };
   }, [flatRows]);
 
-  // Column sums for the table footer. Sums whatever is on screen, so the
-  // franchisee filter is respected; a null amount counts as zero.
+  // The table shows one page, so the browser's own search misses the other rows.
+  // This one covers every row; the cards and the export stay on the whole period.
+  const searchTexts = useMemo(() => (flatRows ?? []).map(getInvoiceRowSearchText), [flatRows]);
+  const visibleRows = useMemo(
+    () => filterInvoiceRows(flatRows ?? [], searchTexts, searchTerm),
+    [flatRows, searchTexts, searchTerm]
+  );
+  const isSearching = searchTerm.trim() !== "";
+
+  // Column sums for the table footer, over the rows of every page. The franchisee
+  // filter and the search are respected; a null amount counts as zero.
   const columnTotals = useMemo(() => {
-    const rows = flatRows ?? [];
     let reportTotal = 0;
     let invoiceTotal = 0;
     let invoiceExVatTotal = 0;
     let differenceTotal = 0;
-    for (const r of rows) {
+    for (const r of visibleRows) {
       reportTotal += r.reportTotalAmount ?? 0;
       invoiceTotal += r.invoiceAmount ?? 0;
       invoiceExVatTotal += r.invoiceAmountExVat ?? 0;
       differenceTotal += r.difference ?? 0;
     }
     return { reportTotal, invoiceTotal, invoiceExVatTotal, differenceTotal };
-  }, [flatRows]);
+  }, [visibleRows]);
 
   // Totals above cover all rows; only the rendering is paged. The row whose note or
   // dialog is open is kept here, so the page follows it when a refetch moves it.
-  const pageScope = JSON.stringify([periodYear, periodMonth, selectedFranchiseeId]);
+  const pageScope = JSON.stringify([periodYear, periodMonth, selectedFranchiseeId, searchTerm]);
   const [editedRow, setEditedRow] = useState<{ scope: string; editor: string; rowKey: string } | null>(null);
   const { pageRows, pagination } = useTablePage(
-    flatRows ?? [],
+    visibleRows,
     pageScope,
     editedRow?.scope === pageScope
-      ? (flatRows ?? []).findIndex((row) => getRowKey(row) === editedRow.rowKey)
+      ? visibleRows.findIndex((row) => getRowKey(row) === editedRow.rowKey)
       : -1
   );
   const handlePageChange = (page: number) => {
@@ -478,6 +492,14 @@ export default function CommissionInvoicesPage() {
           onChange={setSelectedFranchiseeId}
           allLabel="כל הזכיינים"
         />
+        <Input
+          type="search"
+          aria-label="חיפוש בטבלה"
+          placeholder="חיפוש בכל השורות..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          className="w-[220px]"
+        />
       </div>
 
       {/* Summary Cards */}
@@ -535,7 +557,13 @@ export default function CommissionInvoicesPage() {
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-6 w-6 animate-spin" />
         </div>
-      ) : flatRows && flatRows.length > 0 ? (
+      ) : isSearching && flatRows && flatRows.length > 0 && visibleRows.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center text-muted-foreground">
+            אין שורות שמתאימות לחיפוש
+          </CardContent>
+        </Card>
+      ) : visibleRows.length > 0 ? (
         <Card>
           <CardContent className="pt-6">
             <Table dir="rtl">
@@ -665,7 +693,9 @@ export default function CommissionInvoicesPage() {
               </TableBody>
               <TableFooter>
                 <TableRow>
-                  <TableCell className="font-medium">סה&quot;כ</TableCell>
+                  <TableCell className="font-medium">
+                    {isSearching ? <>סה&quot;כ בחיפוש</> : <>סה&quot;כ</>}
+                  </TableCell>
                   {!selectedFranchiseeId && <TableCell />}
                   <TableCell className="tabular-nums font-medium">
                     {formatAmountDetailed(columnTotals.reportTotal)}
@@ -870,28 +900,28 @@ function VerificationStatusBadge({ status }: { status: string }) {
       return (
         <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300">
           <CheckCircle2 className="h-3 w-3 me-1" />
-          תקין
+          {VERIFICATION_STATUS_LABELS.matched}
         </Badge>
       );
     case "mismatch":
       return (
         <Badge variant="destructive">
           <AlertTriangle className="h-3 w-3 me-1" />
-          חריג
+          {VERIFICATION_STATUS_LABELS.mismatch}
         </Badge>
       );
     case "missing_invoice":
       return (
         <Badge variant="secondary">
           <Clock className="h-3 w-3 me-1" />
-          חסר חשבונית
+          {VERIFICATION_STATUS_LABELS.missing_invoice}
         </Badge>
       );
     case "missing_report":
       return (
         <Badge variant="outline">
           <Clock className="h-3 w-3 me-1" />
-          חסר דוח
+          {VERIFICATION_STATUS_LABELS.missing_report}
         </Badge>
       );
     default:
