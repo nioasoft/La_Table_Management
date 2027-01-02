@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef, startTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
 import { FranchiseeCombobox } from "@/components/franchisee-combobox";
+import { TablePager } from "@/components/table-pager";
 import { HashavshevetSendButton } from "@/components/hashavshevet/send-button";
 import {
   ALLOCATION_NUMBER_THRESHOLD,
@@ -75,6 +76,7 @@ import {
   UserCog,
   MessageSquare,
 } from "lucide-react";
+import { useTablePage } from "@/hooks/use-table-page";
 import { useClients } from "@/queries/clients";
 import { useFranchisees } from "@/queries/franchisees";
 import {
@@ -90,6 +92,10 @@ const MONTHS = [
   "ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני",
   "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר",
 ];
+
+function getRowKey(row: { clientId: string; franchiseeId: string }): string {
+  return `${row.clientId}::${row.franchiseeId}`;
+}
 
 function formatAmountDetailed(amount: number | null): string {
   if (amount === null || amount === undefined) return "—";
@@ -133,12 +139,18 @@ function InvoiceSourceBadge({
 function InvoiceNoteCell({
   documentId,
   initialNote,
+  onOpenChange,
 }: {
   documentId: string | null;
   initialNote: string | null;
+  onOpenChange: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange(next);
+  };
   const [note, setNote] = useState(initialNote ?? "");
   const [draft, setDraft] = useState(initialNote ?? "");
   const [isSaving, setIsSaving] = useState(false);
@@ -382,6 +394,33 @@ export default function CommissionInvoicesPage() {
     return { reportTotal, invoiceTotal, invoiceExVatTotal, differenceTotal };
   }, [flatRows]);
 
+  // Totals above cover all rows; only the rendering is paged. The row whose note or
+  // dialog is open is kept here, so the page follows it when a refetch moves it.
+  const pageScope = JSON.stringify([periodYear, periodMonth, selectedFranchiseeId]);
+  const [editedRow, setEditedRow] = useState<{ scope: string; editor: string; rowKey: string } | null>(null);
+  const { pageRows, pagination } = useTablePage(
+    flatRows ?? [],
+    pageScope,
+    editedRow?.scope === pageScope
+      ? (flatRows ?? []).findIndex((row) => getRowKey(row) === editedRow.rowKey)
+      : -1
+  );
+  const handlePageChange = (page: number) => {
+    setEditedRow(null);
+    pagination.onPageChange(page);
+  };
+  const trackEditor = (rowKey: string, kind: "note" | "franchisee") => (open: boolean) => {
+    const editor = `${kind}::${rowKey}`;
+    // A transition: opening must not wait for the whole table to render again
+    startTransition(() =>
+      setEditedRow((current) => {
+        if (open) return { scope: pageScope, editor, rowKey };
+        // A save that ends late must not release the row opened after it
+        return current?.editor === editor ? null : current;
+      })
+    );
+  };
+
   return (
     <div className="space-y-6" dir="rtl">
       {/* Header */}
@@ -516,8 +555,8 @@ export default function CommissionInvoicesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {flatRows.map((row) => (
-                  <TableRow key={`${row.clientId}::${row.franchiseeId}`}>
+                {pageRows.map((row) => (
+                  <TableRow key={getRowKey(row)}>
                     <TableCell className="font-medium">
                       {row.clientName}
                       {row.clientCode && (
@@ -605,6 +644,7 @@ export default function CommissionInvoicesPage() {
                       <InvoiceNoteCell
                         documentId={row.invoiceDocumentId}
                         initialNote={row.invoiceNotes}
+                        onOpenChange={trackEditor(getRowKey(row), "note")}
                       />
                     </TableCell>
                     <TableCell>
@@ -616,6 +656,7 @@ export default function CommissionInvoicesPage() {
                           candidates={
                             franchiseesByClient.get(row.clientId) ?? []
                           }
+                          onOpenChange={trackEditor(getRowKey(row), "franchisee")}
                         />
                       )}
                     </TableCell>
@@ -652,6 +693,7 @@ export default function CommissionInvoicesPage() {
                 </TableRow>
               </TableFooter>
             </Table>
+            <TablePager {...pagination} onPageChange={handlePageChange} />
           </CardContent>
         </Card>
       ) : (
@@ -685,13 +727,19 @@ function ReassignFranchiseeAction({
   currentFranchiseeId,
   currentFranchiseeName,
   candidates,
+  onOpenChange,
 }: {
   documentId: string;
   currentFranchiseeId: string;
   currentFranchiseeName: string;
   candidates: Array<{ id: string; name: string }>;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange(next);
+  };
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
