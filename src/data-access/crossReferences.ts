@@ -288,6 +288,66 @@ export function compareAmounts(
   };
 }
 
+/** The row of one supplier-franchisee comparison, before it is saved. */
+function buildComparisonCrossReference({
+  supplierId,
+  franchiseeId,
+  supplierAmount,
+  franchiseeAmount,
+  periodStartDate,
+  periodEndDate,
+  threshold,
+  commissionId,
+  createdBy,
+  supplierName,
+  franchiseeName,
+}: {
+  supplierId: string;
+  franchiseeId: string;
+  supplierAmount: number;
+  franchiseeAmount: number;
+  periodStartDate: string;
+  periodEndDate: string;
+  threshold: number;
+  commissionId?: string;
+  createdBy?: string;
+  supplierName?: string;
+  franchiseeName?: string;
+}): CreateCrossReferenceData {
+  const comparison = compareAmounts(supplierAmount, franchiseeAmount, threshold);
+
+  const metadata: CrossReferenceComparisonMetadata = {
+    supplierAmount: supplierAmount.toFixed(2),
+    franchiseeAmount: franchiseeAmount.toFixed(2),
+    difference: comparison.difference.toFixed(2),
+    differencePercentage: comparison.differencePercentage,
+    matchStatus: comparison.matchStatus,
+    threshold,
+    comparisonDate: new Date().toISOString(),
+    autoMatched: comparison.matchStatus === "matched",
+    manualReview: comparison.matchStatus === "discrepancy",
+    supplierName,
+    franchiseeName,
+    periodStartDate,
+    periodEndDate,
+    commissionIds: commissionId ? [commissionId] : [],
+  };
+
+  return {
+    id: crypto.randomUUID(),
+    sourceType: "supplier",
+    sourceId: supplierId,
+    targetType: "franchisee",
+    targetId: franchiseeId,
+    referenceType: "amount_comparison",
+    referenceCode: `${supplierId}-${franchiseeId}-${periodStartDate}`,
+    description: `Amount comparison for period ${periodStartDate} to ${periodEndDate}`,
+    metadata,
+    isActive: true,
+    createdBy: createdBy || null,
+  };
+}
+
 /**
  * Create a cross-reference for a supplier-franchisee comparison
  */
@@ -304,8 +364,6 @@ export async function createComparisonCrossReference(
   supplierName?: string,
   franchiseeName?: string
 ): Promise<CrossReference> {
-  const comparison = compareAmounts(supplierAmount, franchiseeAmount, threshold);
-
   // Use provided names or fetch from DB
   let resolvedSupplierName = supplierName;
   let resolvedFranchiseeName = franchiseeName;
@@ -328,38 +386,21 @@ export async function createComparisonCrossReference(
     resolvedFranchiseeName = franchiseeData?.name;
   }
 
-  const metadata: CrossReferenceComparisonMetadata = {
-    supplierAmount: supplierAmount.toFixed(2),
-    franchiseeAmount: franchiseeAmount.toFixed(2),
-    difference: comparison.difference.toFixed(2),
-    differencePercentage: comparison.differencePercentage,
-    matchStatus: comparison.matchStatus,
-    threshold,
-    comparisonDate: new Date().toISOString(),
-    autoMatched: comparison.matchStatus === "matched",
-    manualReview: comparison.matchStatus === "discrepancy",
-    supplierName: resolvedSupplierName,
-    franchiseeName: resolvedFranchiseeName,
-    periodStartDate,
-    periodEndDate,
-    commissionIds: commissionId ? [commissionId] : [],
-  };
-
-  const crossRefData: CreateCrossReferenceData = {
-    id: crypto.randomUUID(),
-    sourceType: "supplier",
-    sourceId: supplierId,
-    targetType: "franchisee",
-    targetId: franchiseeId,
-    referenceType: "amount_comparison",
-    referenceCode: `${supplierId}-${franchiseeId}-${periodStartDate}`,
-    description: `Amount comparison for period ${periodStartDate} to ${periodEndDate}`,
-    metadata,
-    isActive: true,
-    createdBy: createdBy || null,
-  };
-
-  return createCrossReference(crossRefData);
+  return createCrossReference(
+    buildComparisonCrossReference({
+      supplierId,
+      franchiseeId,
+      supplierAmount,
+      franchiseeAmount,
+      periodStartDate,
+      periodEndDate,
+      threshold,
+      commissionId,
+      createdBy,
+      supplierName: resolvedSupplierName,
+      franchiseeName: resolvedFranchiseeName,
+    })
+  );
 }
 
 /**
@@ -630,6 +671,35 @@ export async function getReconciliationStats(): Promise<{
   return stats;
 }
 
+/** Rows per INSERT: 13 parameters each, far below Postgres' limit of 65,535. */
+const COMPARISON_INSERT_BATCH = 1000;
+
+/**
+ * Insert comparison rows in one statement. If the database rejects the
+ * statement (data or constraint error, deadlock) nothing of it was saved, so
+ * the rows go in one by one: those before the bad row are kept and its error
+ * is thrown. Any other error, such as a lost connection, is thrown as is: the
+ * statement may have been saved, and the next run skips what is there.
+ */
+async function insertComparisonRows(
+  rows: CreateCrossReferenceData[]
+): Promise<CrossReference[]> {
+  try {
+    return (await database
+      .insert(crossReference)
+      .values(rows)
+      .returning()) as unknown as CrossReference[];
+  } catch (error) {
+    // Not getDatabaseError: it drops codes with letters, such as deadlock 40P01.
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (!/^(22|23|40)/.test(code ?? "")) throw error;
+
+    const saved: CrossReference[] = [];
+    for (const row of rows) saved.push(await createCrossReference(row));
+    return saved;
+  }
+}
+
 /**
  * Perform bulk comparison for commissions in a period
  * This compares all commission records for a given period and creates cross-references
@@ -700,30 +770,41 @@ export async function performBulkComparison(
     }
   }
 
-  for (const comm of commissions) {
-    const supplierAmount = parseFloat(comm.grossAmount || "0");
-    const key = `${comm.supplierId}-${comm.franchiseeId}`;
+  // The screen lists the newest row first, so every row keeps its own time.
+  const startedAt = Date.now();
+  const newRows = commissions
+    .filter((c) => !existingSet.has(`${c.supplierId}-${c.franchiseeId}`))
+    .map((c, index) => {
+      const createdAt = new Date(startedAt + index);
+      return {
+        ...buildComparisonCrossReference({
+          supplierId: c.supplierId,
+          franchiseeId: c.franchiseeId,
+          supplierAmount: parseFloat(c.grossAmount || "0"),
+          franchiseeAmount: 0,
+          periodStartDate,
+          periodEndDate,
+          threshold,
+          commissionId: c.id,
+          createdBy,
+          supplierName: c.supplierName ?? undefined,
+          franchiseeName: c.franchiseeName ?? undefined,
+        }),
+        createdAt,
+        updatedAt: createdAt,
+      };
+    });
 
-    if (!existingSet.has(key)) {
-      const crossRef = await createComparisonCrossReference(
-        comm.supplierId,
-        comm.franchiseeId,
-        supplierAmount,
-        0,
-        periodStartDate,
-        periodEndDate,
-        threshold,
-        comm.id,
-        createdBy
-      );
-
-      results.created++;
+  for (let i = 0; i < newRows.length; i += COMPARISON_INSERT_BATCH) {
+    const saved = await insertComparisonRows(newRows.slice(i, i + COMPARISON_INSERT_BATCH));
+    for (const crossRef of saved) {
       const metadata = crossRef.metadata as CrossReferenceComparisonMetadata;
       if (metadata?.matchStatus === "matched") {
         results.matched++;
       } else {
         results.discrepancies++;
       }
+      results.created++;
       results.crossReferences.push(crossRef);
     }
   }
