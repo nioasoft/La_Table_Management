@@ -27,6 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DeferredSelect } from "@/components/deferred-select";
 import {
   Table,
   TableBody,
@@ -2064,20 +2065,21 @@ export default function BkmvDataPage() {
                                         <Plus className="h-4 w-4 ms-1" />
                                         אשר והוסף כינוי
                                       </Button>
-                                      <Select onValueChange={(value) => handleAddAlias(value, result.bkmvName)}>
-                                        <SelectTrigger className="w-[140px]">
-                                          <SelectValue placeholder="בחר אחר" />
-                                        </SelectTrigger>
-                                        <SelectContent className="max-h-[300px]">
-                                          {sortedSuppliers
+                                      <DeferredSelect
+                                        placeholder="בחר אחר"
+                                        triggerClassName="w-[140px]"
+                                        onValueChange={(value) => handleAddAlias(value, result.bkmvName)}
+                                      >
+                                        {() =>
+                                          sortedSuppliers
                                             .filter(s => s.id !== result.matchResult.matchedSupplier?.id)
                                             .map((s) => (
                                               <SelectItem key={s.id} value={s.id}>
                                                 {s.name} ({s.code})
                                               </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                      </Select>
+                                            ))
+                                        }
+                                      </DeferredSelect>
                                       <Button
                                         size="sm"
                                         variant="ghost"
@@ -2124,21 +2126,22 @@ export default function BkmvDataPage() {
                                   )}
                                   {!result.matchResult.matchedSupplier && result.matchResult.alternatives.length === 0 && (
                                     <div className="flex flex-wrap items-center gap-2 justify-end">
-                                      <Select onValueChange={(value) => handleAddAlias(value, result.bkmvName)}>
-                                        <SelectTrigger className="w-[180px]">
-                                          <SelectValue placeholder="בחר ספק מהרשימה" />
-                                        </SelectTrigger>
-                                        <SelectContent className="max-h-[300px]">
-                                          {sortedSuppliers.map((s) => (
+                                      <DeferredSelect
+                                        placeholder="בחר ספק מהרשימה"
+                                        triggerClassName="w-[180px]"
+                                        onValueChange={(value) => handleAddAlias(value, result.bkmvName)}
+                                      >
+                                        {() =>
+                                          sortedSuppliers.map((s) => (
                                             <SelectItem key={s.id} value={s.id}>
                                               <span className="flex items-center gap-2">
                                                 <span>{s.name}</span>
                                                 <span className="text-xs text-muted-foreground">({s.code})</span>
                                               </span>
                                             </SelectItem>
-                                          ))}
-                                        </SelectContent>
-                                      </Select>
+                                          ))
+                                        }
+                                      </DeferredSelect>
                                       <Button
                                         size="sm"
                                         variant="ghost"
