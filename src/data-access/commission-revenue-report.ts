@@ -5,10 +5,10 @@ import {
   supplier,
   uploadedFile,
   franchiseeBkmvYear,
-  type BkmvProcessingResult,
 } from "@/db/schema";
 import { eq, and, inArray, gte, lte, isNotNull, desc } from "drizzle-orm";
 import { normalizeName, generateNameVariants } from "@/lib/franchisee-matcher";
+import { bkmvResultPart } from "@/data-access/bkmv-result-part";
 import { getSmallSupplierNamesSet } from "@/data-access/bkmvSmallSuppliers";
 import { getVatRateForDate } from "@/data-access/vatRates";
 import { calculateNetFromGross, roundAmount } from "@/lib/file-processor";
@@ -138,7 +138,7 @@ export async function getCommissionRevenueReport(
   const bkmvFiles = await database
     .select({
       franchiseeId: uploadedFile.franchiseeId,
-      processingResult: uploadedFile.bkmvProcessingResult,
+      processingResult: bkmvResultPart("revenueMonthlyBreakdown"),
       createdAt: uploadedFile.createdAt,
     })
     .from(uploadedFile)
@@ -162,7 +162,7 @@ export async function getCommissionRevenueReport(
 
   for (const file of bkmvFiles) {
     const fId = file.franchiseeId!;
-    const result = file.processingResult as BkmvProcessingResult | null;
+    const result = file.processingResult;
     if (!result?.revenueMonthlyBreakdown) continue;
 
     if (!seenFranchiseeMonths.has(fId)) {
@@ -243,6 +243,17 @@ export async function getCommissionRevenueReport(
     supplierExactVariants.set(s.id, variants);
   }
 
+  // The same names repeat in every month of every franchisee
+  const bkmvNames = new Map<string, { normalized: string; variants: string[] }>();
+  function describeBkmvName(name: string) {
+    let known = bkmvNames.get(name);
+    if (!known) {
+      known = { normalized: normalizeName(name), variants: generateNameVariants(name) };
+      bkmvNames.set(name, known);
+    }
+    return known;
+  }
+
   /**
    * Check if a BKMV entry name is an exact match for the assigned supplier.
    * Returns false for fuzzy matches (entries where supplierId was set based
@@ -251,8 +262,7 @@ export async function getCommissionRevenueReport(
   function isExactSupplierMatch(supplierId: string, bkmvName: string): boolean {
     const variants = supplierExactVariants.get(supplierId);
     if (!variants) return false;
-    const nameVariants = generateNameVariants(bkmvName);
-    return nameVariants.some((v) => variants.has(v));
+    return describeBkmvName(bkmvName).variants.some((v) => variants.has(v));
   }
 
   // Build purchases map from BKMVDATA
@@ -279,7 +289,7 @@ export async function getCommissionRevenueReport(
         // Only include exact matches (confidence=1) - not fuzzy matches
         const isExactMatch = entry.supplierId !== null &&
           isExactSupplierMatch(entry.supplierId, entry.supplierName);
-        const isSmall = !isExactMatch && smallSupplierNames.has(normalizeName(entry.supplierName));
+        const isSmall = !isExactMatch && smallSupplierNames.has(describeBkmvName(entry.supplierName).normalized);
 
         if (!isExactMatch && !isSmall) continue;
 
