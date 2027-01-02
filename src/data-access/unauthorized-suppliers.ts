@@ -6,12 +6,8 @@
  */
 
 import { database } from "@/db";
-import {
-  uploadedFile,
-  franchisee,
-  brand,
-  type BkmvProcessingResult,
-} from "@/db/schema";
+import { uploadedFile, franchisee, brand } from "@/db/schema";
+import { bkmvResultPart } from "@/data-access/bkmv-result-part";
 import { eq, and, inArray, isNotNull, desc, sql } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
 
@@ -108,7 +104,7 @@ export async function getUnauthorizedSuppliersReport(
       brandNameHe: brand.nameHe,
       periodStartDate: uploadedFile.periodStartDate,
       periodEndDate: uploadedFile.periodEndDate,
-      bkmvProcessingResult: uploadedFile.bkmvProcessingResult,
+      bkmvProcessingResult: bkmvResultPart("supplierMatches"),
       createdAt: uploadedFile.createdAt,
     })
     .from(uploadedFile)
@@ -147,7 +143,7 @@ export async function getUnauthorizedSuppliersReport(
   let maxDate: string | null = null;
 
   for (const file of filteredFiles) {
-    const result = file.bkmvProcessingResult as BkmvProcessingResult | null;
+    const result = file.bkmvProcessingResult;
     if (!result?.supplierMatches) continue;
 
     // Update date range
