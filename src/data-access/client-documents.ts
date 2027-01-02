@@ -39,6 +39,15 @@ export interface ClientDocumentWithDetails extends ClientDocument {
   franchiseeName: string;
 }
 
+/**
+ * Client document as listed. The parser output and OCR text can be large, so
+ * only getClientDocumentById returns them.
+ */
+export type ClientDocumentListItem = Omit<
+  ClientDocumentWithDetails,
+  "processingResult" | "ocrResult"
+>;
+
 /** Tracking matrix cell data */
 export interface TrackingMatrixCell {
   clientId: string;
@@ -64,7 +73,7 @@ export interface TrackingMatrixRow {
  */
 export async function getClientDocuments(
   filters: ClientDocumentFilters = {}
-): Promise<ClientDocumentWithDetails[]> {
+): Promise<ClientDocumentListItem[]> {
   const conditions = [];
 
   if (filters.clientId) {
@@ -103,8 +112,6 @@ export async function getClientDocuments(
       periodMonth: clientDocument.periodMonth,
       periodYear: clientDocument.periodYear,
       processingStatus: clientDocument.processingStatus,
-      processingResult: clientDocument.processingResult,
-      ocrResult: clientDocument.ocrResult,
       totalAmount: clientDocument.totalAmount,
       commissionAmount: clientDocument.commissionAmount,
       commissionRate: clientDocument.commissionRate,

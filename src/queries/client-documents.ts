@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { ClientDocumentWithDetails, TrackingMatrixRow } from "@/data-access/client-documents";
+import type { ClientDocumentListItem, TrackingMatrixRow } from "@/data-access/client-documents";
 
 // ─── Query Keys ──────────────────────────────────────────────────────────────
 
@@ -39,7 +39,7 @@ interface PeriodSummary {
 
 async function fetchDocuments(
   filters: ClientDocumentListFilters
-): Promise<ClientDocumentWithDetails[]> {
+): Promise<ClientDocumentListItem[]> {
   const params = new URLSearchParams({ view: "list" });
   if (filters.clientId) params.set("clientId", filters.clientId);
   if (filters.franchiseeId) params.set("franchiseeId", filters.franchiseeId);
