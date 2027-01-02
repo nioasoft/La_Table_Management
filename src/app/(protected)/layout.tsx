@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, useEffect, useState } from "react";
+import { Component, useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import {
@@ -17,6 +17,9 @@ import { cn } from "@/lib/utils";
 
 /** The only page of a view-only user. */
 const VIEWER_PATH = "/pnl";
+
+/** Wait between attempts to read the session after a failed one. */
+const SESSION_RETRY_MS = 5000;
 
 class ErrorBoundary extends Component<
   { children: React.ReactNode },
@@ -62,7 +65,8 @@ function ProtectedLayoutContent({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session, isPending, error, refetch } = authClient.useSession();
+  const isSigningOut = useRef(false);
   const { isCollapsed } = useSidebar();
 
   // Close mobile sidebar on navigation
@@ -84,15 +88,28 @@ function ProtectedLayoutContent({ children }: { children: React.ReactNode }) {
   const isViewer = userRole === "franchisee_owner";
   const isWrongScreen = session != null && isViewer !== (pathname === VIEWER_PATH);
 
+  // The server didn't answer (rate limit, network, 5xx), which says nothing about whether the user
+  // is signed in. Only an answer of "no session" or a 401 does.
+  const isSessionUnknown = !isPending && !session && error != null && error.status !== 401;
+
+  useEffect(() => {
+    if (!isSessionUnknown) return;
+    const timer = setTimeout(() => void refetch(), SESSION_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [isSessionUnknown, refetch]);
+
   // Handle redirects for unauthenticated/invalid users
   useEffect(() => {
-    if (isPending) return;
+    if (isPending || isSessionUnknown) return;
 
     // No valid session, or suspended. proxy.ts only checks that the session
     // cookie EXISTS and bounces /sign-in back to /dashboard, so a dead cookie
     // (expired/deleted session) or a suspended user's cookie would ping-pong
     // forever on a spinner. Sign out first: it clears the cookie server-side.
+    // Once only: signing out re-reads the session, which runs this effect again.
     if (!session || userStatus === "suspended") {
+      if (isSigningOut.current) return;
+      isSigningOut.current = true;
       authClient.signOut().finally(() => router.push("/sign-in"));
       return;
     }
@@ -104,7 +121,7 @@ function ProtectedLayoutContent({ children }: { children: React.ReactNode }) {
     }
 
     if (isWrongScreen) router.replace(isViewer ? VIEWER_PATH : "/admin/pnl");
-  }, [session, isPending, router, userStatus, isViewer, isWrongScreen]);
+  }, [session, isPending, isSessionUnknown, router, userStatus, isViewer, isWrongScreen]);
 
   // Loading state - show while pending or if redirect conditions are met
   const shouldRedirect =
@@ -113,8 +130,13 @@ function ProtectedLayoutContent({ children }: { children: React.ReactNode }) {
 
   if (isPending || shouldRedirect) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+        {isSessionUnknown && (
+          <p role="status" className="text-muted-foreground" dir="rtl">
+            החיבור לשרת נכשל. מנסים שוב...
+          </p>
+        )}
       </div>
     );
   }

@@ -98,6 +98,12 @@ export const RateLimitConfigs = {
   /** Strict limit for auth endpoints - 5 requests per minute */
   auth: { limit: 5, windowSeconds: 60 } as RateLimitConfig,
 
+  /**
+   * Session reads - 600 requests per minute. Every page load makes one, and everyone in an office
+   * shares one IP. Nothing can be guessed here (the cookie is signed), so this only stops floods.
+   */
+  session: { limit: 600, windowSeconds: 60 } as RateLimitConfig,
+
   /** Standard limit for API endpoints - 30 requests per minute */
   api: { limit: 30, windowSeconds: 60 } as RateLimitConfig,
 

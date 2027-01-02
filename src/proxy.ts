@@ -24,7 +24,7 @@ const rateLimitedRoutes: Array<{
   config: { limit: number; windowSeconds: number };
 }> = [
   // Session reads are frequent (every page load) — generous limit
-  { pattern: /^\/api\/auth\/get-session/, config: RateLimitConfigs.api },
+  { pattern: /^\/api\/auth\/get-session/, config: RateLimitConfigs.session },
   // Auth mutations (sign-in, sign-up, etc.) — strict limit
   { pattern: /^\/api\/auth/, config: RateLimitConfigs.auth },
   { pattern: /^\/api\/public\/upload/, config: RateLimitConfigs.upload },
