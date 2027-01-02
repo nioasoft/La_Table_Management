@@ -3,6 +3,7 @@
 import { useState, useMemo, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { FranchiseeCombobox } from "@/components/franchisee-combobox";
+import { TablePager } from "@/components/table-pager";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -44,6 +45,7 @@ import {
   X,
   Download,
 } from "lucide-react";
+import { useTablePage } from "@/hooks/use-table-page";
 import { useClients } from "@/queries/clients";
 import { useFranchisees } from "@/queries/franchisees";
 import {
@@ -278,6 +280,11 @@ export default function ClientDocumentsPage() {
     }
     return { tabitTotal, clientTotals };
   }, [filteredMatrix, visibleClients]);
+
+  // Totals, counters and filters above work on all rows; only the rendering is paged
+  const pageScope = JSON.stringify([periodYear, periodMonth, searchTerm, filterStatus, filterClientId]);
+  const { pageRows: matrixRows, pagination: matrixPagination } = useTablePage(filteredMatrix, pageScope);
+  const { pageRows: recentDocRows, pagination: recentDocsPagination } = useTablePage(filteredRecentDocs, pageScope);
 
   const hasActiveFilters = searchTerm !== "" || filterStatus !== "all" || filterClientId !== "all";
 
@@ -629,7 +636,7 @@ export default function ClientDocumentsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredMatrix.map((row) => (
+                  {matrixRows.map((row) => (
                     <tr key={row.franchiseeId} className="hover:bg-muted/30">
                       <td className="pe-2 py-1.5 border border-border sticky start-0 bg-background z-10 overflow-hidden">
                         <div className="truncate text-sm font-medium" title={row.franchiseeName}>
@@ -697,6 +704,9 @@ export default function ClientDocumentsPage() {
               </table>
             </div>
           )}
+          <div className="px-4 pb-4 empty:hidden">
+            <TablePager {...matrixPagination} />
+          </div>
         </CardContent>
       </Card>
 
@@ -726,7 +736,7 @@ export default function ClientDocumentsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredRecentDocs.map(
+                {recentDocRows.map(
                   (doc: {
                     id: string;
                     originalFileName: string;
@@ -795,6 +805,9 @@ export default function ClientDocumentsPage() {
                 )}
               </TableBody>
             </Table>
+            </div>
+            <div className="px-4 pb-4 empty:hidden">
+              <TablePager {...recentDocsPagination} />
             </div>
           </CardContent>
         </Card>

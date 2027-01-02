@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef, startTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
 import { FranchiseeCombobox } from "@/components/franchisee-combobox";
+import { TablePager } from "@/components/table-pager";
 import { HashavshevetSendButton } from "@/components/hashavshevet/send-button";
 import {
   ALLOCATION_NUMBER_THRESHOLD,
@@ -75,6 +76,12 @@ import {
   UserCog,
   MessageSquare,
 } from "lucide-react";
+import { useTablePage } from "@/hooks/use-table-page";
+import {
+  VERIFICATION_STATUS_LABELS,
+  filterInvoiceRows,
+  getInvoiceRowSearchText,
+} from "@/lib/invoice-row-search";
 import { useClients } from "@/queries/clients";
 import { useFranchisees } from "@/queries/franchisees";
 import {
@@ -90,6 +97,10 @@ const MONTHS = [
   "ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני",
   "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר",
 ];
+
+function getRowKey(row: { clientId: string; franchiseeId: string }): string {
+  return `${row.clientId}::${row.franchiseeId}`;
+}
 
 function formatAmountDetailed(amount: number | null): string {
   if (amount === null || amount === undefined) return "—";
@@ -133,12 +144,18 @@ function InvoiceSourceBadge({
 function InvoiceNoteCell({
   documentId,
   initialNote,
+  onOpenChange,
 }: {
   documentId: string | null;
   initialNote: string | null;
+  onOpenChange: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange(next);
+  };
   const [note, setNote] = useState(initialNote ?? "");
   const [draft, setDraft] = useState(initialNote ?? "");
   const [isSaving, setIsSaving] = useState(false);
@@ -302,6 +319,7 @@ export default function CommissionInvoicesPage() {
   const [selectedFranchiseeId, setSelectedFranchiseeId] = useState<
     string | null
   >(null);
+  const [searchTerm, setSearchTerm] = useState("");
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
 
   const { data: clients } = useClients({ active: true });
@@ -365,22 +383,57 @@ export default function CommissionInvoicesPage() {
     return { invoices, matched, mismatch, missing };
   }, [flatRows]);
 
-  // Column sums for the table footer. Sums whatever is on screen, so the
-  // franchisee filter is respected; a null amount counts as zero.
+  // The table shows one page, so the browser's own search misses the other rows.
+  // This one covers every row; the cards and the export stay on the whole period.
+  const searchTexts = useMemo(() => (flatRows ?? []).map(getInvoiceRowSearchText), [flatRows]);
+  const visibleRows = useMemo(
+    () => filterInvoiceRows(flatRows ?? [], searchTexts, searchTerm),
+    [flatRows, searchTexts, searchTerm]
+  );
+  const isSearching = searchTerm.trim() !== "";
+
+  // Column sums for the table footer, over the rows of every page. The franchisee
+  // filter and the search are respected; a null amount counts as zero.
   const columnTotals = useMemo(() => {
-    const rows = flatRows ?? [];
     let reportTotal = 0;
     let invoiceTotal = 0;
     let invoiceExVatTotal = 0;
     let differenceTotal = 0;
-    for (const r of rows) {
+    for (const r of visibleRows) {
       reportTotal += r.reportTotalAmount ?? 0;
       invoiceTotal += r.invoiceAmount ?? 0;
       invoiceExVatTotal += r.invoiceAmountExVat ?? 0;
       differenceTotal += r.difference ?? 0;
     }
     return { reportTotal, invoiceTotal, invoiceExVatTotal, differenceTotal };
-  }, [flatRows]);
+  }, [visibleRows]);
+
+  // Totals above cover all rows; only the rendering is paged. The row whose note or
+  // dialog is open is kept here, so the page follows it when a refetch moves it.
+  const pageScope = JSON.stringify([periodYear, periodMonth, selectedFranchiseeId, searchTerm]);
+  const [editedRow, setEditedRow] = useState<{ scope: string; editor: string; rowKey: string } | null>(null);
+  const { pageRows, pagination } = useTablePage(
+    visibleRows,
+    pageScope,
+    editedRow?.scope === pageScope
+      ? visibleRows.findIndex((row) => getRowKey(row) === editedRow.rowKey)
+      : -1
+  );
+  const handlePageChange = (page: number) => {
+    setEditedRow(null);
+    pagination.onPageChange(page);
+  };
+  const trackEditor = (rowKey: string, kind: "note" | "franchisee") => (open: boolean) => {
+    const editor = `${kind}::${rowKey}`;
+    // A transition: opening must not wait for the whole table to render again
+    startTransition(() =>
+      setEditedRow((current) => {
+        if (open) return { scope: pageScope, editor, rowKey };
+        // A save that ends late must not release the row opened after it
+        return current?.editor === editor ? null : current;
+      })
+    );
+  };
 
   return (
     <div className="space-y-6" dir="rtl">
@@ -439,6 +492,14 @@ export default function CommissionInvoicesPage() {
           onChange={setSelectedFranchiseeId}
           allLabel="כל הזכיינים"
         />
+        <Input
+          type="search"
+          aria-label="חיפוש בטבלה"
+          placeholder="חיפוש בכל השורות..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          className="w-[220px]"
+        />
       </div>
 
       {/* Summary Cards */}
@@ -496,7 +557,13 @@ export default function CommissionInvoicesPage() {
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-6 w-6 animate-spin" />
         </div>
-      ) : flatRows && flatRows.length > 0 ? (
+      ) : isSearching && flatRows && flatRows.length > 0 && visibleRows.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center text-muted-foreground">
+            אין שורות שמתאימות לחיפוש
+          </CardContent>
+        </Card>
+      ) : visibleRows.length > 0 ? (
         <Card>
           <CardContent className="pt-6">
             <Table dir="rtl">
@@ -516,8 +583,8 @@ export default function CommissionInvoicesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {flatRows.map((row) => (
-                  <TableRow key={`${row.clientId}::${row.franchiseeId}`}>
+                {pageRows.map((row) => (
+                  <TableRow key={getRowKey(row)}>
                     <TableCell className="font-medium">
                       {row.clientName}
                       {row.clientCode && (
@@ -605,6 +672,7 @@ export default function CommissionInvoicesPage() {
                       <InvoiceNoteCell
                         documentId={row.invoiceDocumentId}
                         initialNote={row.invoiceNotes}
+                        onOpenChange={trackEditor(getRowKey(row), "note")}
                       />
                     </TableCell>
                     <TableCell>
@@ -616,6 +684,7 @@ export default function CommissionInvoicesPage() {
                           candidates={
                             franchiseesByClient.get(row.clientId) ?? []
                           }
+                          onOpenChange={trackEditor(getRowKey(row), "franchisee")}
                         />
                       )}
                     </TableCell>
@@ -624,7 +693,9 @@ export default function CommissionInvoicesPage() {
               </TableBody>
               <TableFooter>
                 <TableRow>
-                  <TableCell className="font-medium">סה&quot;כ</TableCell>
+                  <TableCell className="font-medium">
+                    {isSearching ? <>סה&quot;כ בחיפוש</> : <>סה&quot;כ</>}
+                  </TableCell>
                   {!selectedFranchiseeId && <TableCell />}
                   <TableCell className="tabular-nums font-medium">
                     {formatAmountDetailed(columnTotals.reportTotal)}
@@ -652,6 +723,7 @@ export default function CommissionInvoicesPage() {
                 </TableRow>
               </TableFooter>
             </Table>
+            <TablePager {...pagination} onPageChange={handlePageChange} />
           </CardContent>
         </Card>
       ) : (
@@ -685,13 +757,19 @@ function ReassignFranchiseeAction({
   currentFranchiseeId,
   currentFranchiseeName,
   candidates,
+  onOpenChange,
 }: {
   documentId: string;
   currentFranchiseeId: string;
   currentFranchiseeName: string;
   candidates: Array<{ id: string; name: string }>;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange(next);
+  };
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -822,28 +900,28 @@ function VerificationStatusBadge({ status }: { status: string }) {
       return (
         <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300">
           <CheckCircle2 className="h-3 w-3 me-1" />
-          תקין
+          {VERIFICATION_STATUS_LABELS.matched}
         </Badge>
       );
     case "mismatch":
       return (
         <Badge variant="destructive">
           <AlertTriangle className="h-3 w-3 me-1" />
-          חריג
+          {VERIFICATION_STATUS_LABELS.mismatch}
         </Badge>
       );
     case "missing_invoice":
       return (
         <Badge variant="secondary">
           <Clock className="h-3 w-3 me-1" />
-          חסר חשבונית
+          {VERIFICATION_STATUS_LABELS.missing_invoice}
         </Badge>
       );
     case "missing_report":
       return (
         <Badge variant="outline">
           <Clock className="h-3 w-3 me-1" />
-          חסר דוח
+          {VERIFICATION_STATUS_LABELS.missing_report}
         </Badge>
       );
     default:
